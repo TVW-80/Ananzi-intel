@@ -5,12 +5,23 @@ import {
   buildCertPoints,
   mergeExposure,
   createAttackMapService,
+  describeIp,
   normalizeIp,
   normalizeIpInfo,
   normalizeTopIps,
   normalizeTopPorts,
   parseRssItems,
 } from './attack-map.js';
+
+test('describeIp shows the IPsum blocklist count, flagging the heavily-listed tier at >=5', () => {
+  const low = describeIp({ ip: '1.2.3.4', ipsum: 3 }).map((l) => l.text).join('\n');
+  assert.match(low, /On 3 threat blocklists \(IPsum\)/);
+  assert.doesNotMatch(low, /heavily-listed/);
+  const heavy = describeIp({ ip: '5.6.7.8', ipsum: 7 }).map((l) => l.text).join('\n');
+  assert.match(heavy, /On 7 threat blocklists — heavily-listed offender \(IPsum\)/);
+  // absent → no IPsum line at all
+  assert.doesNotMatch(describeIp({ ip: '9.9.9.9' }).map((l) => l.text).join('\n'), /IPsum/);
+});
 
 test('mergeExposure: Shodan stays primary + Censys cross-check; Censys alone when Shodan is empty', () => {
   const shodan = [{ id: 'rdp', label: 'RDP', plain: 'p', technical: 'Shodan rdp.', total: 1000, top: [] }];

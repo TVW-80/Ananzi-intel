@@ -59,6 +59,7 @@ import {
   normalizeVirusTotalIp,
   normalizeCrowdsec,
   normalizeVulncheckKev,
+  parseIpsum,
 } from './attack-sources.js';
 import { enrichHijacksWithRipe } from './ripestat.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
@@ -133,6 +134,7 @@ const SOURCE_TTL = Object.freeze({
   malpedia: 7 * 24 * 60 * MIN,
   exposure: 6 * 60 * MIN, // free Shodan count facets
   censys: 6 * 60 * MIN, // Censys exposure second opinion
+  ipsum: 12 * 60 * MIN, // rebuilt once daily; refresh twice a day
   // Worldwide-scatter attacker-IP feeds.
   cins: 60 * MIN,
   et: 60 * MIN,
@@ -306,6 +308,18 @@ export function buildSources(dshieldIps, abusePoints = [], blocklistIps = []) {
   return rows.sort((a, b) => b.weight - a.weight).slice(0, 36);
 }
 
+/** One popup line for an IPsum reputation score (shared by both popups). */
+function ipsumLine(n) {
+  const heavy = n >= 5; // on ~5+ independent lists → IPsum's high-confidence tier
+  return {
+    text: `↳ On ${n} threat blocklists${heavy ? ' — heavily-listed offender' : ''} (IPsum)`,
+    plain: heavy
+      ? 'Flagged by many independent blocklists at once — a near-certain, persistent bad actor, not a one-off report.'
+      : `Flagged by ${n} independent public blocklists — the more agree, the more certain it is a real attacker.`,
+    tech: `IPsum aggregate of 30+ public blocklists (rebuilt daily): this IP appears on ${n}.`,
+  };
+}
+
 /** Popup lines for one scattered attacker IP (city-level source). */
 function describeScatterIp(a) {
   const lines = [{ text: `${a.ip}${a.country ? ` · ${a.country}` : ''}` }];
@@ -316,6 +330,7 @@ function describeScatterIp(a) {
       tech: `Appears on ${a.sources.join(', ')} (last-24–48h attacker-IP feeds).`,
     });
   }
+  if (a.ipsum) lines.push(ipsumLine(a.ipsum));
   if (a.malware) {
     lines.push({
       text: `↳ Malware: ${a.malware}`,
@@ -383,7 +398,7 @@ export function describeIp(ip) {
       lines.push({ text: `↳ ${f.label}${flag === 'drop' && ip.dropRef ? ` (${ip.dropRef})` : ''}`, plain: f.plain, tech: f.technical });
     }
   }
-  if (ip.sslbl) lines.push({ text: `↳ ${SSLBL.label}`, plain: SSLBL.plain, tech: SSLBL.technical });
+  if (ip.ipsum) lines.push(ipsumLine(ip.ipsum));
   const g = greyNoiseExplained(ip.greynoise);
   if (g) lines.push({ text: `↳ GreyNoise: ${g.label}`, plain: g.plain, tech: g.technical });
   // VirusTotal: how many security vendors currently flag this address.
@@ -1054,6 +1069,8 @@ export function createAttackMapService({
     malpedia: async () => normalizeMalpedia(await getJson(URLS.malpedia)),
     exposure: exposureScoreboard,
     censys: censysExposure,
+    // IPsum reputation scores (keyless): ip → how many blocklists flag it.
+    ipsum: async () => parseIpsum(await getText(URLS.ipsum)),
     // Worldwide-scatter attacker-IP feeds (all keyless); geolocated per-IP below.
     cins: async () => await getText(URLS.cins),
     et: async () => await getText(URLS.etCompromised),
@@ -1118,6 +1135,7 @@ export function createAttackMapService({
     const sslblList = val('sslbl') || [];
     const sslblSet = new Set(sslblList);
     const malpedia = val('malpedia');
+    const ipsum = val('ipsum') instanceof Map ? val('ipsum') : new Map();
     const tag = (ip) => {
       ip.services = SERVICE_ORDER.filter((s) => sets[s]?.has(ip.ip));
       ip.tor = tor.has(ip.ip);
@@ -1128,6 +1146,8 @@ export function createAttackMapService({
       const ioc = iocByIp.get(ip.ip);
       if (ioc) Object.assign(ip, { malware: ioc.malware, threatType: ioc.threatType });
       ip.sslbl = sslblSet.has(ip.ip);
+      const n = ipsum.get(ip.ip);
+      if (n) ip.ipsum = n; // how many public blocklists flag this IP
       return ip;
     };
 
@@ -1183,6 +1203,7 @@ export function createAttackMapService({
       blocklistAll: val('blocklistAll') || '',
       feodo: val('feodo') || [],
     });
+    for (const a of attackerIps) { const n = ipsum.get(a.ip); if (n) a.ipsum = n; } // IPsum corroboration score
     const geoMap = attackerIps.length ? await ipGeo.resolve(attackerIps.map((a) => a.ip), errors) : new Map();
     rows.push(...buildScatterSources(attackerIps, geoMap));
 
@@ -1312,6 +1333,7 @@ const FEED_LABELS = Object.freeze({
   malpedia: 'Malpedia',
   exposure: 'Shodan exposure counts (free)',
   censys: 'Censys exposure counts (second opinion)',
+  ipsum: 'IPsum (30+ blocklists aggregated, scored)',
   cins: 'CINS Army (attacker IPs)',
   et: 'Emerging Threats (compromised IPs)',
   blocklistAll: 'blocklist.de (all attackers)',

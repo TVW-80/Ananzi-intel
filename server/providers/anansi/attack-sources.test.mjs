@@ -146,7 +146,30 @@ test('buildAttackerIps merges + dedupes feeds, ranks by corroboration, caps', ()
   assert.deepEqual(buildAttackerIps({}), []);
 });
 
-import { normalizeVirusTotalIp, normalizeCrowdsec, normalizeVulncheckKev, normalizeCensysAggregate } from './attack-sources.js';
+import { normalizeVirusTotalIp, normalizeCrowdsec, normalizeVulncheckKev, normalizeCensysAggregate, parseIpsum } from './attack-sources.js';
+
+test('IPsum feed → ip→blocklist-count map; comments and junk dropped', () => {
+  const m = parseIpsum([
+    '# IPsum Threat Intelligence Feed',
+    '# IP\tnumber of (black)lists',
+    '64.62.197.32\t9',
+    '103.159.199.43\t5',
+    '1.2.3.4 2', // space-separated also valid
+    'not-an-ip\t4', // bad IP dropped
+    '5.6.7.8\t0', // zero count dropped
+    '9.9.9.9', // no count dropped
+    '', // blank dropped
+  ].join('\n'));
+  assert.equal(m.get('64.62.197.32'), 9);
+  assert.equal(m.get('103.159.199.43'), 5);
+  assert.equal(m.get('1.2.3.4'), 2);
+  assert.equal(m.has('not-an-ip'), false);
+  assert.equal(m.has('5.6.7.8'), false);
+  assert.equal(m.has('9.9.9.9'), false);
+  assert.equal(m.size, 3);
+  assert.deepEqual(parseIpsum(''), new Map());
+  assert.deepEqual(parseIpsum(null), new Map());
+});
 
 test('Censys v2 aggregate → total + per-country top; junk buckets dropped', () => {
   const c = normalizeCensysAggregate({ result: { total: 1234, buckets: [

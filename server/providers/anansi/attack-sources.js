@@ -20,6 +20,9 @@ export const URLS = Object.freeze({
   vulncheckKev: (limit = 100) => `https://api.vulncheck.com/v3/index/vulncheck-kev?limit=${limit}`,
   censysAggregate: (query, field = 'location.country_code', buckets = 20) =>
     `https://search.censys.io/api/v2/hosts/aggregate?q=${encodeURIComponent(query)}&field=${encodeURIComponent(field)}&num_buckets=${buckets}`,
+  // IPsum: ~146k malicious IPs aggregated from 30+ public blocklists, each
+  // scored by how many lists flag it (keyless, GitHub, rebuilt daily).
+  ipsum: 'https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt',
   // High-volume attacker-IP lists for the worldwide scatter (all keyless).
   cins: 'https://cinsscore.com/list/ci-badguys.txt',
   etCompromised: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt',
@@ -196,6 +199,23 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
   return [...byIp.values()]
     .sort((a, b) => b.sources.length - a.sources.length || a.ip.localeCompare(b.ip))
     .slice(0, limit);
+}
+
+/**
+ * IPsum feed → Map(ip → number of public blocklists that flag it). Lines are
+ * "<ip>\t<count>", with leading "#" comment lines. The count is a strong
+ * corroboration signal: an IP on many independent lists is far more certain to
+ * be a real offender than one on a single list. Pure.
+ */
+export function parseIpsum(text) {
+  const map = new Map();
+  for (const line of str(text).split('\n')) {
+    if (!line || line[0] === '#') continue;
+    const [ip, n] = line.split(/\s+/);
+    const count = Number(n);
+    if (ipToInt(ip) !== null && Number.isInteger(count) && count > 0) map.set(ip, count);
+  }
+  return map;
 }
 
 /**
