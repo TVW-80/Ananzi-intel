@@ -103,6 +103,7 @@ export function legendGroups() {
         { shape: 'glyph', color: COLORS.phishing, glyph: '✉', label: 'Envelope (phishing)', plain: 'Fake login pages (phishing) hosted in that country, and which brand they impersonate.', technical: 'OpenPhish community feed, host resolved and geolocated.' },
         { shape: 'glyph', color: COLORS.certwatch, glyph: '≈', label: 'Lookalike certificate (impersonation)', plain: 'Domains that just took out an HTTPS certificate while copying a brand’s name — a likely phishing setup, shown where the domain is hosted now. A lead to investigate, not a confirmed attack.', technical: 'crt.sh Certificate Transparency lookalike watch (Public Suffix List–classified), host resolved and geolocated.' },
         { shape: 'pulse', color: COLORS.target, label: 'Pulsing red target', plain: 'Hampton Roads — your home vantage point. Attacks are shown where they actually come from, so arcs no longer funnel here.', technical: 'Fixed home marker 36.85, -76.29.' },
+        { shape: 'glyph', color: COLORS.target, glyph: '◎', label: 'Target (victim end)', plain: 'The receiving end of a confirmed attack. Only the DDoS and route-hijack feeds actually name a victim, so these mark the far end of those real “both ends” arcs. Bigger = more attacks land there.', technical: 'Victim endpoint of Cloudflare Radar DDoS pairs / BGP hijacks, deduped per country and sized by count.' },
       ],
     },
     {

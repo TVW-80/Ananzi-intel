@@ -1,6 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ATTACK_MAP_LAYER, arcColor, arcPoints, counterStart, sourceColor, twoVoice } from './attackMap.js';
+import { ATTACK_MAP_LAYER, arcColor, arcPoints, buildVictimMarkers, counterStart, sourceColor, twoVoice } from './attackMap.js';
+
+test('buildVictimMarkers dedupes victim ends per place, sized by attack count', () => {
+  const directed = [
+    { from: { name: 'RU' }, to: { code: 'US', name: 'United States', lat: 38, lon: -97 }, kind: 'DDoS' },
+    { from: { name: 'CN' }, to: { code: 'US', name: 'United States', lat: 38, lon: -97 }, kind: 'BGP hijack' },
+    { from: { name: 'BR' }, to: { code: 'DE', name: 'Germany', lat: 51, lon: 10 }, kind: 'DDoS' },
+  ];
+  const home = { lat: 36.85, lon: -76.29 };
+  const victims = buildVictimMarkers(directed, home);
+  const us = victims.find((v) => v.key === 'US');
+  assert.equal(us.count, 2);
+  assert.deepEqual(us.kinds.sort(), ['BGP hijack', 'DDoS']);
+  assert.deepEqual(us.origins.sort(), ['CN', 'RU']);
+  assert.equal(us.scale, 1.75); // busiest → full scale (0.85 + 0.9)
+  assert.ok(victims.find((v) => v.key === 'DE').scale < us.scale); // fewer hits → smaller
+  // the home vantage is never marked (it is the red pulse)
+  assert.equal(buildVictimMarkers([{ to: { code: 'HR', lat: 36.9, lon: -76.3 }, kind: 'DDoS' }], home).length, 0);
+  // bad coordinates are skipped
+  assert.equal(buildVictimMarkers([{ to: { lat: NaN, lon: 1 }, kind: 'DDoS' }]).length, 0);
+});
 import { glyphBadgeImage } from './markerIcons.js';
 
 test('arcs start and end on the ground at the endpoints and bow upward between', () => {

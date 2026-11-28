@@ -35,7 +35,7 @@ import { createCoverageLab } from './coverageLab.js';
 import { openStreetView, googlePanoUrl } from './streetView.js';
 
 // Distinct glyph per category (monochrome symbols; coloured by the SVG badge).
-const GLYPH = Object.freeze({ source: '⌖', malware: '☣', phishing: '✉', leak: '↻', hijack: '⇄', certwatch: '≈' });
+const GLYPH = Object.freeze({ source: '⌖', malware: '☣', phishing: '✉', leak: '↻', hijack: '⇄', certwatch: '≈', victim: '◎' });
 
 export const ATTACK_MAP_LAYER = Object.freeze({
   id: 'cyber-attack-map',
@@ -89,6 +89,34 @@ export function arcPoints(src, dst, segments = ARC_SEGMENTS) {
     out.push({ lat, lon, height: Math.sin(Math.PI * t) * peak });
   }
   return out;
+}
+
+/**
+ * Dedupe the victim ends of directed attacker→victim arcs into one marker per
+ * place, sized by how many attacks land there. Pure. `home` (optional) is the
+ * vantage point to skip (it's already the red pulse).
+ * @param {{from?: {name?: string}, to: {code?: string, name?: string, lat: number, lon: number}, kind: string}[]} directed
+ * @returns {{key, name, lat, lon, count, kinds: string[], origins: string[], scale: number}[]}
+ */
+export function buildVictimMarkers(directed = [], home = null) {
+  const byPlace = new Map();
+  for (const d of directed) {
+    const to = d?.to;
+    if (!to || !Number.isFinite(to.lat) || !Number.isFinite(to.lon)) continue;
+    if (home && Math.abs(to.lat - home.lat) < 0.6 && Math.abs(to.lon - home.lon) < 0.6) continue;
+    const key = to.code || `${to.lat.toFixed(1)},${to.lon.toFixed(1)}`;
+    let g = byPlace.get(key);
+    if (!g) { g = { key, name: to.name || to.code || 'Unknown', lat: to.lat, lon: to.lon, count: 0, k: new Set(), o: new Set() }; byPlace.set(key, g); }
+    g.count += 1;
+    if (d.kind) g.k.add(d.kind);
+    if (d.from?.name) g.o.add(d.from.name);
+  }
+  const maxC = Math.max(1, ...[...byPlace.values()].map((v) => v.count));
+  return [...byPlace.values()].map((g) => ({
+    key: g.key, name: g.name, lat: g.lat, lon: g.lon, count: g.count,
+    kinds: [...g.k], origins: [...g.o],
+    scale: 0.85 + Math.min(0.9, (g.count / maxC) * 0.9),
+  }));
 }
 
 /** Gold (weak) → red (strong). */
@@ -891,6 +919,37 @@ export function createAttackMapLayer({ overlayHost, fetchImpl = (...a) => global
     });
   }
 
+  /**
+   * Victim markers: the OTHER end of the only arcs that name a victim — DDoS
+   * origin→target pairs and BGP hijacker→victim events. The attacker end is the
+   * arc's colour and its moving heads; this marks the receiving end with a red ◎
+   * so "both ends" of a confirmed attack are visible, deduped per victim country
+   * and sized by how many attacks land there. (The attacker-only crosshairs have
+   * no victim, so none is drawn for them — that stays honest.)
+   */
+  function addVictimMarkers(directed, home) {
+    for (const g of buildVictimMarkers(directed, home)) {
+      const id = `${ID_PREFIX}victim:${g.key}`;
+      _ds.entities.add({
+        id,
+        position: Cesium.Cartesian3.fromDegrees(g.lon, g.lat, POINT_LIFT_M.world),
+        billboard: glyphBillboard(Cesium, GLYPH.victim, COLORS.target, { scale: g.scale }),
+      });
+      clickable(id, {
+        title: `Target: ${g.name}`,
+        place: 'confirmed victim (receiving end)',
+        count: 0,
+        time: null,
+        approximate: true,
+        items: [{
+          text: `Hit by ${g.count} confirmed attack${g.count > 1 ? 's' : ''} · ${g.kinds.join(', ')}`,
+          plain: 'A place on the receiving end — these feeds actually name the victim (DDoS floods and BGP route hijacks), unlike the attacker-only crosshairs that name no target.',
+          tech: `Victim endpoint of ${g.count} Cloudflare Radar DDoS/BGP event(s). Origins: ${g.origins.slice(0, 6).join(', ') || '—'}.`,
+        }],
+      });
+    }
+  }
+
   /** ThreatFox C2 servers grouped per country: purple dot, malware families in the popup. */
   function addMalware(m) {
     const id = `${ID_PREFIX}c2:${m.country}`;
@@ -989,6 +1048,12 @@ export function createAttackMapLayer({ overlayHost, fetchImpl = (...a) => global
         pairs.forEach((p, i) => addPair(p, i, maxPair));
         hijacks.forEach((h, i) => addHijack(h, i));
         leaks.forEach(addLeak);
+        // Mark the victim end of every arc that names one, so both ends of a
+        // confirmed attacker→victim event are visible (not just the origin).
+        addVictimMarkers([
+          ...pairs.filter((p) => !p.domestic).map((p) => ({ from: p.from, to: p.to, kind: 'DDoS' })),
+          ...hijacks.filter((h) => !h.domestic).map((h) => ({ from: h.from, to: h.to, kind: 'BGP hijack' })),
+        ], target);
         malware.forEach(addMalware);
         phishing.forEach(addPhish);
         certWatch.forEach(addCertWatch);
