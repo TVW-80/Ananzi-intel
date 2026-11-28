@@ -50,8 +50,8 @@ const ARC_SEGMENTS = 64;
 const RENDER_HOLD = 'anansi-attack-map';
 const ID_PREFIX = 'attackmap:';
 const LABEL_LIMIT = 8;
-const DDOS_COLOR = '#e0457b';
-const MALWARE_COLOR = '#c04dd8';
+const DDOS_COLOR = COLORS.ddos; // kept in lockstep with the legend palette
+const MALWARE_COLOR = COLORS.malware;
 
 const toRad = (d) => (d * Math.PI) / 180;
 const toDeg = (r) => (r * 180) / Math.PI;

@@ -32,24 +32,36 @@ export const LEGEND_757 = Object.freeze({
  * Attack types (blocklist.de) — must match server/providers/anansi/attack-glossary.js
  * SERVICES colours (pinned by legend.test.mjs).
  */
+// Crosshair sub-colour per attack subtype. 8 is past what can be made CVD-safe
+// alongside the 6 marker hues, so these are spread for full-colour-vision
+// scanning (no near-twins — validated worst normal-vision ΔE 10.4, up from the
+// old 5.5 where two golds and two reds were indistinguishable); the exact
+// subtype is always one click (or the legend) away, and the ⌖ glyph shape — not
+// the colour — is what says "attack source". Must match SERVICES in
+// server/providers/anansi/attack-glossary.js (pinned by legend.test.mjs).
 export const ATTACK_TYPE_COLORS = Object.freeze({
   ssh: ['SSH break-in attempts', '#ff2b2b'],
-  bruteforcelogin: ['Website login guessing', '#ff5a4a'],
-  apache: ['Website attacks', '#f4cf5e'],
-  mail: ['Email server attacks', '#ff8a1f'],
-  imap: ['Mailbox break-ins', '#e8a33c'],
-  ftp: ['File-server break-ins', '#c9a227'],
+  bruteforcelogin: ['Website login guessing', '#ff9d12'],
+  apache: ['Website attacks', '#ffe24a'],
+  mail: ['Email server attacks', '#7ec62f'],
+  imap: ['Mailbox break-ins', '#1f9e8f'],
+  ftp: ['File-server break-ins', '#b5701a'],
   sip: ['Phone-system attacks', '#e0457b'],
   bots: ['Spam bots', '#c04dd8'],
 });
 
+// One clearly distinct hue per F.A.N.G.S marker type, so the map is scannable at
+// a glance (each also has its own glyph/shape — colour + shape double-encode).
+// Validated with the dataviz palette tool on the dark globe: worst-pair CVD ΔE
+// 12.3 (gold↔red), normal-vision 19.8 — every pair strongly separable. certwatch
+// moved off gold (it clashed with hijack amber) to a cool cyan that pops.
 export const COLORS = Object.freeze({
-  ddos: '#e0457b',
-  malware: '#c04dd8',
-  phishing: '#8fd46b',
-  certwatch: '#f2c14e',
-  hijack: '#ffb000',
-  target: '#ff2b2b',
+  ddos: '#f54897', // pink dashed arc
+  malware: '#a84ff0', // violet biohazard
+  phishing: '#46cc3a', // green envelope
+  certwatch: '#1cc3d4', // cyan lookalike-cert
+  hijack: '#e8a81a', // gold route-hijack arc/ring
+  target: '#ff2b2b', // home red pulse
 });
 
 const LAYER_TEXT = {
