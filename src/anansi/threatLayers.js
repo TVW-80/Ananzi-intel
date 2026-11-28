@@ -139,6 +139,14 @@ function showPopover({ layer, point }, screen) {
     });
     extras.push(button, out);
   }
+  // Attack-origin points carry an "area" action: fly the globe to the located
+  // area and ring it with its geolocation-uncertainty circle.
+  if (point.area && typeof point.area.onZoom === 'function') {
+    const zoom = text('button', 'threat-popover-timeline-btn', '🔍 Zoom to this area');
+    zoom.type = 'button';
+    zoom.addEventListener('click', () => point.area.onZoom());
+    extras.push(zoom);
+  }
   el.replaceChildren(head, title, meta, list, ...(more ? [more] : []), ...extras, src);
   el.hidden = false;
   const pad = 12;

@@ -18,6 +18,11 @@ test('normalizeMmdb reads a GeoLite2 City record, or null without coords', () =>
     { lat: 1.5, lon: -2.5, city: 'Testville', country: 'DE' },
   );
   assert.equal(normalizeMmdb({ city: { names: { en: 'No coords' } } }), null);
+  // accuracy_radius (km) is captured when present, for the honest "area" circle
+  assert.equal(
+    normalizeMmdb({ location: { latitude: 1, longitude: 2, accuracy_radius: 50 } }).accuracy,
+    50,
+  );
 });
 
 test('resolve uses ip-api batch, caches results, and never re-queries fresh IPs', async () => {

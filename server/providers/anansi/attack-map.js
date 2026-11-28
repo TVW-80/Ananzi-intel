@@ -361,10 +361,11 @@ export function buildScatterSources(attackerIps = [], geoMap = new Map(), { maxC
     const key = `${g.city || '?'}|${cc}|${g.lat.toFixed(1)}|${g.lon.toFixed(1)}`;
     let grp = byCity.get(key);
     if (!grp) {
-      grp = { city: g.city, country: cc, lat: g.lat, lon: g.lon, count: 0, ips: [] };
+      grp = { city: g.city, country: cc, lat: g.lat, lon: g.lon, count: 0, ips: [], accuracy: Infinity };
       byCity.set(key, grp);
     }
     grp.count += 1;
+    if (Number.isFinite(g.accuracy)) grp.accuracy = Math.min(grp.accuracy, g.accuracy); // most precise seen here
     if (grp.ips.length < maxPerCity) grp.ips.push({ ...a, country: cc });
   }
   const groups = [...byCity.values()].sort((x, y) => y.count - x.count).slice(0, maxCities);
@@ -380,6 +381,7 @@ export function buildScatterSources(attackerIps = [], geoMap = new Map(), { maxC
     weight: Math.round((Math.log1p(g.count) / Math.log1p(maxCount)) * 1000) / 1000,
     dominantService: null,
     scatter: true,
+    accuracy: Number.isFinite(g.accuracy) ? g.accuracy : null, // km uncertainty, for the "area" circle
     ips: g.ips.map((a) => ({ ip: a.ip, lines: describeScatterIp(a) })),
   }));
 }

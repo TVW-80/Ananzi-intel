@@ -728,19 +728,46 @@ export function createAttackMapLayer({ overlayHost, fetchImpl = (...a) => global
     return { id: key, position: srcPos, title: `${def.icon} ${source.name}`, accent: css, priority: Math.round(w * 1000) };
   }
 
+  // Investigate one origin: fly the globe camera down to it (the globe's own
+  // aerial imagery shows the datacenter / neighbourhood) and ring it with a circle
+  // sized to the real geolocation uncertainty — an area, never a precise pin.
+  const AREA_CIRCLE_ID = `${ID_PREFIX}area-circle`;
+  function flyToArea(lat, lon, accuracyKm) {
+    if (!_viewer || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const r = Math.max(2000, (Number(accuracyKm) || 25) * 1000); // metres; ~25km when unknown
+    const existing = _ds.entities.getById(AREA_CIRCLE_ID);
+    if (existing) _ds.entities.remove(existing);
+    _ds.entities.add({
+      id: AREA_CIRCLE_ID,
+      position: Cesium.Cartesian3.fromDegrees(lon, lat),
+      ellipse: {
+        semiMajorAxis: r,
+        semiMinorAxis: r,
+        material: Cesium.Color.WHITE.withAlpha(0.1),
+        outline: true,
+        outlineColor: Cesium.Color.WHITE.withAlpha(0.65),
+        outlineWidth: 2,
+      },
+    });
+    _viewer.camera.flyTo({ destination: Cesium.Cartesian3.fromDegrees(lon, lat, r * 6 + 4000), duration: 1.2 });
+  }
+
   /** Popup for a reported attack origin (country-level or geolocated city). */
   function sourcePopup(source, attackTypes) {
     const dominant = attackTypes.find((t) => t.service === source.dominantService);
     const flagLines = [];
     if (source.flags?.tor) flagLines.push({ text: `${source.flags.tor} via Tor`, plain: 'Some of these came through Tor, an anonymity network — the real attacker could be anywhere.', tech: 'Source IPs match the Tor Project bulk exit list.' });
     if (source.flags?.drop) flagLines.push({ text: `${source.flags.drop} from criminal netblocks`, plain: 'Some addresses belong to blocks of the internet run by criminals or stolen from their owners.', tech: 'Source IPs fall inside Spamhaus DROP netblocks.' });
+    const canZoom = source.scatter && Number.isFinite(source.lat) && Number.isFinite(source.lon);
     return {
       title: source.name,
       place: 'reported attack origin',
       count: 0,
       time: null,
       approximate: true,
+      ...(canZoom ? { area: { lat: source.lat, lon: source.lon, accuracyKm: source.accuracy, onZoom: () => flyToArea(source.lat, source.lon, source.accuracy) } } : {}),
       items: [
+        ...(canZoom && source.accuracy ? [{ text: `Area accuracy: ±${Math.round(source.accuracy)} km`, plain: 'How fuzzy this location is — the real address is somewhere in a circle this big, so treat it as an area, not a pinpoint.', tech: `MaxMind GeoLite2 accuracy_radius: ${Math.round(source.accuracy)} km.` }] : []),
         ...(dominant ? [{ text: `Mostly: ${dominant.label}`, plain: dominant.plain, tech: dominant.technical }] : []),
         ...(source.reports ? [{ text: `DShield: ${fmt(source.reports)} reports from its top IPs, ${fmt(source.targets)} targets`, plain: 'How often SANS’s worldwide decoy sensors saw these addresses attacking.', tech: 'Sum of DShield topips “reports” (blocked packets) and unique targets.' }] : []),
         ...(source.abuse ? [{ text: `AbuseIPDB: ${fmt(source.abuse)} reported attacker IPs`, plain: 'Addresses other server owners reported for attacks.', tech: 'AbuseIPDB blacklist, confidence 100, grouped by country.' }] : []),

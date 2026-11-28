@@ -462,3 +462,16 @@ test('buildScatterSources groups attacker IPs by city into arc-ready source rows
   // IPs with no geolocation are skipped entirely.
   assert.equal(buildScatterSources(attackerIps, new Map()).length, 0);
 });
+
+test('buildScatterSources carries the most-precise accuracy radius for the area circle', () => {
+  const rows = buildScatterSources(
+    [{ ip: '1.1.1.1', sources: ['CINS Army'] }, { ip: '1.1.1.2', sources: ['CINS Army'] }],
+    new Map([
+      ['1.1.1.1', { lat: 10, lon: 20, city: 'X', country: 'US', accuracy: 100 }],
+      ['1.1.1.2', { lat: 10, lon: 20, city: 'X', country: 'US', accuracy: 20 }], // same city, tighter
+    ]),
+  );
+  assert.equal(rows[0].accuracy, 20); // smallest (most precise) radius in the group
+  // no accuracy data → null, not Infinity
+  assert.equal(buildScatterSources([{ ip: '2.2.2.2', sources: ['x'] }], new Map([['2.2.2.2', { lat: 1, lon: 2, city: 'Y', country: 'US' }]]))[0].accuracy, null);
+});

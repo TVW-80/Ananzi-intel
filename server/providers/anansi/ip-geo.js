@@ -44,11 +44,13 @@ export function normalizeMmdb(rec) {
   const lat = Number(rec?.location?.latitude);
   const lon = Number(rec?.location?.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const accuracy = Number(rec?.location?.accuracy_radius); // km — honest geolocation uncertainty
   return {
     lat,
     lon,
     city: str(rec?.city?.names?.en),
     country: str(rec?.country?.iso_code || rec?.registered_country?.iso_code).toUpperCase().slice(0, 2),
+    ...(Number.isFinite(accuracy) ? { accuracy } : {}),
   };
 }
 
