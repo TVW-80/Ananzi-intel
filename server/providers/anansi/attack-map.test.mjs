@@ -23,6 +23,23 @@ test('describeIp shows the IPsum blocklist count, flagging the heavily-listed ti
   assert.doesNotMatch(describeIp({ ip: '9.9.9.9' }).map((l) => l.text).join('\n'), /IPsum/);
 });
 
+test('describeIp shows the ip-api origin type, area location and network', () => {
+  const lines = describeIp({ ip: '1.2.3.4', ipapi: {
+    city: 'Frankfurt', region: 'Hesse', country: 'DE', lat: 50.1, lon: 8.7,
+    isp: 'Hetzner', org: 'Hetzner Online', as: 'AS24940 Hetzner', asname: 'HETZNER',
+    reverse: 'static.example.de', hosting: true, proxy: false, mobile: false,
+  } });
+  const text = lines.map((l) => l.text).join('\n');
+  assert.match(text, /Origin type: Datacenter \/ hosting/);
+  assert.match(text, /Located: Frankfurt, Hesse, DE/);
+  assert.match(text, /Network: Hetzner \(AS24940\)/);
+  // the location line is honest about being an area, not a precise pin
+  const loc = lines.find((l) => /Located:/.test(l.text));
+  assert.match(loc.plain, /area, not a pin/);
+  // no ipapi → none of these lines
+  assert.doesNotMatch(describeIp({ ip: '9.9.9.9' }).map((l) => l.text).join('\n'), /Origin type|Located|Network:/);
+});
+
 test('mergeExposure: Shodan stays primary + Censys cross-check; Censys alone when Shodan is empty', () => {
   const shodan = [{ id: 'rdp', label: 'RDP', plain: 'p', technical: 'Shodan rdp.', total: 1000, top: [] }];
   const censys = { rdp: { total: 1100, top: [{ country: 'US', count: 900 }] } };

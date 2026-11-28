@@ -16,6 +16,9 @@ export const URLS = Object.freeze({
   radar: 'https://api.cloudflare.com/client/v4/radar/attacks',
   blocklist: (service) => `https://lists.blocklist.de/lists/${service}.txt`,
   greynoise: (ip) => `https://api.greynoise.io/v3/community/${ip}`,
+  // ip-api.com: keyless (HTTP only, 45/min, non-commercial) geolocation + the
+  // infrastructure flags that say WHAT kind of address this is (hosting/proxy/mobile).
+  ipApi: (ip) => `http://ip-api.com/json/${ip}?fields=status,message,country,countryCode,regionName,city,lat,lon,isp,org,as,asname,reverse,mobile,proxy,hosting,query`,
   crowdsec: (ip) => `https://cti.api.crowdsec.net/v2/smoke/${ip}`,
   vulncheckKev: (limit = 100) => `https://api.vulncheck.com/v3/index/vulncheck-kev?limit=${limit}`,
   censysAggregate: (query, field = 'location.country_code', buckets = 20) =>
@@ -203,6 +206,53 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
   return [...byIp.values()]
     .sort((a, b) => b.sources.length - a.sources.length || a.ip.localeCompare(b.ip))
     .slice(0, limit);
+}
+
+/**
+ * ip-api.com /json response → compact geolocation + network identity. Pure.
+ * @returns {{city,region,country,lat,lon,isp,org,as,asname,reverse,mobile,proxy,hosting}|null}
+ */
+export function normalizeIpApi(payload) {
+  if (!payload || payload.status !== 'success') return null;
+  return {
+    city: str(payload.city), region: str(payload.regionName), country: str(payload.countryCode).toUpperCase(),
+    lat: Number(payload.lat), lon: Number(payload.lon),
+    isp: str(payload.isp), org: str(payload.org), as: str(payload.as), asname: str(payload.asname),
+    reverse: str(payload.reverse),
+    mobile: Boolean(payload.mobile), proxy: Boolean(payload.proxy), hosting: Boolean(payload.hosting),
+  };
+}
+
+/**
+ * Classify what KIND of place an IP is — the honest answer to "where is the
+ * attacker". An IP locates infrastructure, not a person: datacenters are rented
+ * or compromised servers, residential lines are usually hijacked victim machines,
+ * VPN/proxy addresses hide the true origin, and mobile addresses are city-level at
+ * best. This verdict is what makes the geolocation meaningful (or warns it isn't).
+ * Pure. @returns {{type,label,plain,technical}|null}
+ */
+export function classifyInfra(info) {
+  if (!info) return null;
+  if (info.proxy) return {
+    type: 'anon', label: 'VPN / proxy / anonymiser',
+    plain: 'A VPN, proxy or Tor exit — the real origin is hidden behind it, so the location is the relay, not the attacker.',
+    technical: 'ip-api proxy flag set.',
+  };
+  if (info.hosting) return {
+    type: 'datacenter', label: 'Datacenter / hosting',
+    plain: 'A server in a hosting datacenter — almost always a rented or compromised machine, not where a person sits.',
+    technical: 'ip-api hosting flag set.',
+  };
+  if (info.mobile) return {
+    type: 'mobile', label: 'Mobile network',
+    plain: 'A mobile-carrier address shared by many users behind carrier NAT — locatable to a city at best, never a person.',
+    technical: 'ip-api mobile flag set.',
+  };
+  return {
+    type: 'residential', label: 'Residential / business ISP',
+    plain: 'A home or business connection — usually a compromised PC, router or IoT device whose owner is a victim, not the attacker.',
+    technical: 'ip-api: not hosting/proxy/mobile → fixed-line access network.',
+  };
 }
 
 /**

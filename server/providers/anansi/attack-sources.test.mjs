@@ -147,7 +147,31 @@ test('buildAttackerIps merges + dedupes feeds, ranks by corroboration, caps', ()
   assert.deepEqual(buildAttackerIps({}), []);
 });
 
-import { normalizeVirusTotalIp, normalizeCrowdsec, normalizeVulncheckKev, normalizeCensysAggregate, parseIpsum } from './attack-sources.js';
+import { normalizeVirusTotalIp, normalizeCrowdsec, normalizeVulncheckKev, normalizeCensysAggregate, parseIpsum, normalizeIpApi, classifyInfra } from './attack-sources.js';
+
+test('normalizeIpApi maps a success payload and rejects failures', () => {
+  const info = normalizeIpApi({
+    status: 'success', city: 'Frankfurt', regionName: 'Hesse', countryCode: 'de',
+    lat: 50.11, lon: 8.68, isp: 'Hetzner', org: 'Hetzner Online', as: 'AS24940 Hetzner',
+    asname: 'HETZNER', reverse: 'static.1.2.3.4.clients.your-server.de', hosting: true, proxy: false, mobile: false,
+  });
+  assert.equal(info.city, 'Frankfurt');
+  assert.equal(info.country, 'DE');
+  assert.equal(info.hosting, true);
+  assert.equal(info.reverse, 'static.1.2.3.4.clients.your-server.de');
+  assert.equal(normalizeIpApi({ status: 'fail', message: 'reserved range' }), null);
+  assert.equal(normalizeIpApi(null), null);
+});
+
+test('classifyInfra gives the honest origin-type verdict, proxy winning over hosting', () => {
+  assert.equal(classifyInfra({ hosting: true }).type, 'datacenter');
+  assert.equal(classifyInfra({ mobile: true }).type, 'mobile');
+  assert.equal(classifyInfra({}).type, 'residential');
+  // a hosted VPN is still an anonymiser — proxy is checked first
+  assert.equal(classifyInfra({ proxy: true, hosting: true }).type, 'anon');
+  assert.match(classifyInfra({}).plain, /victim, not the attacker/);
+  assert.equal(classifyInfra(null), null);
+});
 
 test('IPsum feed → ip→blocklist-count map; comments and junk dropped', () => {
   const m = parseIpsum([

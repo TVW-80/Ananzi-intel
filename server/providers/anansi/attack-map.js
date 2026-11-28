@@ -60,6 +60,8 @@ import {
   normalizeCrowdsec,
   normalizeVulncheckKev,
   parseIpsum,
+  normalizeIpApi,
+  classifyInfra,
 } from './attack-sources.js';
 import { enrichHijacksWithRipe } from './ripestat.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
@@ -105,6 +107,8 @@ const EPSS_TTL = 24 * 60 * MIN;
 const BLOCKLIST_SAMPLE = 8; // IPs per blocklist.de service placed on the map
 const GREYNOISE_TTL = 7 * 24 * 60 * MIN;
 const GREYNOISE_PER_REFRESH = 5;
+const IPAPI_TTL = 7 * 24 * 60 * MIN;
+const IPAPI_PER_REFRESH = 12; // keyless, 45/min — enrich the top shown IPs
 const VT_TTL = 24 * 60 * MIN;
 const VT_PER_REFRESH = 4; // VirusTotal free public key: 4 lookups/minute
 const CROWDSEC_TTL = 24 * 60 * MIN;
@@ -445,6 +449,25 @@ export function describeIp(ip) {
       });
     }
   }
+  // ip-api: WHERE this address is and WHAT KIND of place — the honest answer to
+  // "where is the attacker". An IP locates infrastructure, not a person.
+  const geo = ip.ipapi;
+  if (geo) {
+    const infra = classifyInfra(geo);
+    if (infra) lines.push({ text: `↳ Origin type: ${infra.label}`, plain: infra.plain, tech: infra.technical });
+    const place = [geo.city, geo.region, geo.country].filter(Boolean).join(', ');
+    if (place) lines.push({
+      text: `↳ Located: ${place}`,
+      plain: 'Where this address is registered — the ISP or datacenter area, not a street address. Read it as an area, not a pin.',
+      tech: `ip-api geolocation: ${geo.lat}, ${geo.lon} (city-level).`,
+    });
+    const net = geo.isp || geo.org || geo.asname;
+    if (net) lines.push({
+      text: `↳ Network: ${net}${geo.as ? ` (${geo.as.split(' ')[0]})` : ''}`,
+      plain: 'The internet provider or hosting company that owns this address block.',
+      tech: `ip-api: ISP ${geo.isp || '—'} · org ${geo.org || '—'} · ${geo.as || ''}${geo.reverse ? ` · rDNS ${geo.reverse}` : ''}.`,
+    });
+  }
   return lines;
 }
 
@@ -625,6 +648,7 @@ export function createAttackMapService({
   const hostCache = new Map(); // phishing host -> { at, ip }
   const epssCache = new Map(); // CVE -> { at, value }
   const gnCache = new Map(); // ip -> { at, info }
+  const ipApiCache = new Map(); // ip -> { at, info } for ip-api geolocation + infra
   const geoCache = new Map(); // ip -> { at, geo } for the worldwide scatter
   const gnBudget = { day: '', used: 0 };
   const idbCache = new Map(); // ip -> { at, info } (Shodan InternetDB)
@@ -863,6 +887,39 @@ export function createAttackMapService({
         status = 'error';
         break;
       }
+    }
+    return status;
+  }
+
+  /**
+   * ip-api.com enrichment: geolocation + the infrastructure type (datacenter /
+   * residential / VPN-proxy / mobile) for the top attacker IPs. Keyless, HTTP,
+   * 45/min; stops cleanly on rate-limit. Attaches ip.ipapi.
+   */
+  async function ipApi(ips, errors) {
+    let asked = 0;
+    let status = 'ok';
+    for (const ip of ips) {
+      const hit = ipApiCache.get(ip.ip);
+      if (hit && clock() - hit.at < IPAPI_TTL) {
+        if (hit.info) ip.ipapi = hit.info;
+        continue;
+      }
+      if (asked >= IPAPI_PER_REFRESH) continue;
+      asked += 1;
+      try {
+        const res = await request(URLS.ipApi(ip.ip), { headers: { Accept: 'application/json' } });
+        if (res.status === 429) { errors.push('ip-api: rate limited'); try { await res.body?.cancel(); } catch { /* no-op */ } break; }
+        if (!res.ok) { errors.push(`ip-api: HTTP ${res.status}`); status = 'error'; break; }
+        const info = normalizeIpApi(JSON.parse((await res.text()) || '{}'));
+        ipApiCache.set(ip.ip, { at: clock(), info });
+        if (info) ip.ipapi = info;
+      } catch (err) {
+        errors.push(`ip-api: ${err.message}`);
+        status = 'error';
+        break;
+      }
+      await sleep(LOOKUP_GAP_MS);
     }
     return status;
   }
@@ -1190,6 +1247,8 @@ export function createAttackMapService({
     // VirusTotal reputation (key-gated): the busiest handful, respecting 4/min.
     const vtStatus = await virusTotal(bySize.slice(0, 8), errors);
     const csStatus = await crowdsec(bySize.slice(0, 8), errors);
+    // ip-api: geolocation + infrastructure type for the busiest sources.
+    const ipApiStatus = await ipApi(bySize.slice(0, IPAPI_PER_REFRESH), errors);
 
     const abusePoints = abuse && (abuse.status === 'ok' || abuse.status === 'stale') ? abuse.points || [] : [];
     const rows = buildSources(dsh.ips, abusePoints, blocklistIps);
@@ -1284,6 +1343,7 @@ export function createAttackMapService({
         { id: 'internetdb', label: 'Shodan InternetDB (keyless)', status: errors.some((e) => e.startsWith('InternetDB')) ? 'error' : 'ok' },
         { id: 'virustotal', label: env('VIRUSTOTAL_API_KEY') ? 'VirusTotal (IP reputation)' : 'VirusTotal (add VIRUSTOTAL_API_KEY)', status: vtStatus, keyEnv: 'VIRUSTOTAL_API_KEY' },
         { id: 'crowdsec', label: env('CROWDSEC_API_KEY') ? 'CrowdSec CTI (crowd IP reputation)' : 'CrowdSec CTI (add CROWDSEC_API_KEY)', status: csStatus, keyEnv: 'CROWDSEC_API_KEY' },
+        { id: 'ipapi', label: 'ip-api.com (geolocation + infrastructure type, keyless)', status: ipApiStatus },
       ],
       errors,
     };
