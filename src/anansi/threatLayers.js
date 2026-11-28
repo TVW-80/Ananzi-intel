@@ -112,7 +112,16 @@ function showPopover({ layer, point }, screen) {
   const list = document.createElement('ul');
   list.className = 'threat-popover-items';
   for (const item of point.items || []) {
-    const li = text('li', null, item.text);
+    const li = document.createElement('li');
+    if (item.link) {
+      const a = text('a', 'threat-popover-link', item.text);
+      a.href = item.link;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      li.appendChild(a);
+    } else {
+      li.appendChild(document.createTextNode(item.text));
+    }
     // Two voices: what it means in plain words, then the analyst's jargon.
     if (item.plain) li.appendChild(text('div', 'threat-popover-plain', item.plain));
     if (item.tech) li.appendChild(text('div', 'threat-popover-tech', item.tech));
@@ -142,7 +151,7 @@ function showPopover({ layer, point }, screen) {
   // Attack-origin points carry an "area" action: fly the globe to the located
   // area and ring it with its geolocation-uncertainty circle.
   if (point.area && typeof point.area.onZoom === 'function') {
-    const zoom = text('button', 'threat-popover-timeline-btn', '🔍 Zoom to this area');
+    const zoom = text('button', 'threat-popover-timeline-btn', '📷 Street / area view');
     zoom.type = 'button';
     zoom.addEventListener('click', () => point.area.onZoom());
     extras.push(zoom);

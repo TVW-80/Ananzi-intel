@@ -859,6 +859,23 @@ body.console-mode #command-dock.angular-panel {
 }
 .threat-popover-timeline-btn:disabled { opacity: 0.5; cursor: default; }
 .incident-timeline { margin-top: 6px; max-height: 220px; overflow-y: auto; font-size: 10px; line-height: 1.4; }
+.threat-popover-link { color: #4fc3f7; text-decoration: underline; cursor: pointer; }
+
+/* Street-level view panel for an attack origin (Google static photo + link). */
+.anansi-streetview {
+  position: fixed; right: 16px; bottom: 16px; z-index: 1200; width: min(360px, 90vw);
+  background: #0a0908; border: 1px solid #d4af37; border-radius: 4px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6); color: #e8d9a8; font-size: 11px;
+}
+.anansi-streetview-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 8px; border-bottom: 1px solid rgba(212, 175, 55, 0.4);
+  letter-spacing: 0.08em; text-transform: uppercase; font-size: 10px;
+}
+.anansi-streetview-img { display: block; width: 100%; height: auto; background: #000; }
+.anansi-streetview-foot { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; }
+.anansi-streetview-foot a { color: #4fc3f7; text-decoration: underline; }
+.anansi-streetview-note { opacity: 0.7; font-size: 10px; }
 .incident-timeline-summary { color: var(--text-primary); }
 .incident-timeline-hour { margin-top: 6px; color: #ff6b4a; font-size: 9px; letter-spacing: 0.1em; }
 .incident-timeline-list { margin: 2px 0 0; padding: 0; list-style: none; }

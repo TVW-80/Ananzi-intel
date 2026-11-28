@@ -8,6 +8,7 @@ import * as picking from '../../data/pickRegistry.js';
 import * as input from '../../data/inputOwnership.js';
 import * as scenePick from '../../data/scenePick.js';
 import * as render from '../../renderGovernor.js';
+import { registerStreetViewOpener } from '../../anansi/streetView.js';
 
 /** The browser Maps key the scene was started with (src/app/scene.js). */
 const googleApiKey = () => globalThis.window?.__GOOGLE_MAPS_API_KEY__ || null;
@@ -35,8 +36,12 @@ export function createApplicationStreetLevel({
   sources = {},
   providers = defaultProviders(sources),
 }) {
-  return createStreetLevelLayer({
+  const layer = createStreetLevelLayer({
     providers,
     services: { sprites, picking, input, scenePick, render },
   });
+  // Let the Attack Map try a street-level photo at an origin (free providers,
+  // when one is lit and has coverage) before it falls back to Google/aerial.
+  registerStreetViewOpener((point) => layer.openNearest(point, { frame: true }));
+  return layer;
 }

@@ -32,6 +32,7 @@ import { glyphBillboard } from './markerIcons.js';
 import { buildReplay } from '../data/replayModel.js';
 import { createCopilot, groundingContext } from './copilot.js';
 import { createCoverageLab } from './coverageLab.js';
+import { openStreetView, googlePanoUrl } from './streetView.js';
 
 // Distinct glyph per category (monochrome symbols; coloured by the SVG badge).
 const GLYPH = Object.freeze({ source: '⌖', malware: '☣', phishing: '✉', leak: '↻', hijack: '⇄', certwatch: '≈' });
@@ -765,9 +766,18 @@ export function createAttackMapLayer({ overlayHost, fetchImpl = (...a) => global
       count: 0,
       time: null,
       approximate: true,
-      ...(canZoom ? { area: { lat: source.lat, lon: source.lon, accuracyKm: source.accuracy, onZoom: () => flyToArea(source.lat, source.lon, source.accuracy) } } : {}),
+      ...(canZoom ? { area: {
+        lat: source.lat, lon: source.lon, accuracyKm: source.accuracy,
+        // One action: show a street-level photo where coverage exists (free
+        // providers, then Google), otherwise fly the globe down to the area.
+        onZoom: () => openStreetView(
+          { lat: source.lat, lon: source.lon, accuracyKm: source.accuracy, place: source.name },
+          { flyToArea: () => flyToArea(source.lat, source.lon, source.accuracy) },
+        ),
+      } } : {}),
       items: [
         ...(canZoom && source.accuracy ? [{ text: `Area accuracy: ±${Math.round(source.accuracy)} km`, plain: 'How fuzzy this location is — the real address is somewhere in a circle this big, so treat it as an area, not a pinpoint.', tech: `MaxMind GeoLite2 accuracy_radius: ${Math.round(source.accuracy)} km.` }] : []),
+        ...(canZoom ? [{ text: 'Open in Google Street View ↗', plain: 'See the street-level area this address geolocates to (the ISP/datacenter neighbourhood, not an address). Opens Google Maps.', link: googlePanoUrl(source.lat, source.lon) }] : []),
         ...(dominant ? [{ text: `Mostly: ${dominant.label}`, plain: dominant.plain, tech: dominant.technical }] : []),
         ...(source.reports ? [{ text: `DShield: ${fmt(source.reports)} reports from its top IPs, ${fmt(source.targets)} targets`, plain: 'How often SANS’s worldwide decoy sensors saw these addresses attacking.', tech: 'Sum of DShield topips “reports” (blocked packets) and unique targets.' }] : []),
         ...(source.abuse ? [{ text: `AbuseIPDB: ${fmt(source.abuse)} reported attacker IPs`, plain: 'Addresses other server owners reported for attacks.', tech: 'AbuseIPDB blacklist, confidence 100, grouped by country.' }] : []),
