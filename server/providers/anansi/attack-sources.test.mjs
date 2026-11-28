@@ -132,10 +132,11 @@ test('buildAttackerIps merges + dedupes feeds, ranks by corroboration, caps', ()
     et: '198.51.100.7\n192.0.2.4',
     blocklistAll: '198.51.100.7',
     feodo: [{ ip: '203.0.113.9', country: 'CN', malware: 'QakBot', port: 8080 }],
+    digitalside: '198.51.100.7\n# header\n',
   });
-  // 198.51.100.7 is on three lists → ranked first.
+  // 198.51.100.7 is on four lists → ranked first, DigitalSide among its sources.
   assert.equal(merged[0].ip, '198.51.100.7');
-  assert.deepEqual(merged[0].sources, ['CINS Army', 'Emerging Threats', 'blocklist.de']);
+  assert.deepEqual(merged[0].sources, ['CINS Army', 'Emerging Threats', 'blocklist.de', 'DigitalSide OSINT']);
   // Feodo metadata flows onto the deduped 203.0.113.9 entry.
   const q = merged.find((m) => m.ip === '203.0.113.9');
   assert.equal(q.malware, 'QakBot');

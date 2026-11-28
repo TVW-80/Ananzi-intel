@@ -23,6 +23,9 @@ export const URLS = Object.freeze({
   // IPsum: ~146k malicious IPs aggregated from 30+ public blocklists, each
   // scored by how many lists flag it (keyless, GitHub, rebuilt daily).
   ipsum: 'https://raw.githubusercontent.com/stamparm/ipsum/master/ipsum.txt',
+  // DigitalSide OSINT Threat-Intel: malicious IPs from analysed malware samples
+  // and honeypots over the last 7 days (keyless, GitHub mirror of osint.digitalside.it).
+  digitalside: 'https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latestips.txt',
   // High-volume attacker-IP lists for the worldwide scatter (all keyless).
   cins: 'https://cinsscore.com/list/ci-badguys.txt',
   etCompromised: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt',
@@ -179,7 +182,7 @@ export function parseFeodoIps(payload) {
  * @returns {Array<{ip, sources: string[], country, port, malware}>}
  */
 export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
-  const { cins = '', et = '', blocklistAll = '', feodo = [] } = feeds;
+  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '' } = feeds;
   const byIp = new Map();
   const add = (ip, source, extra = {}) => {
     if (ipToInt(ip) === null) return;
@@ -193,6 +196,7 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
   for (const ip of parseIpList(cins)) add(ip, 'CINS Army');
   for (const ip of parseIpList(et)) add(ip, 'Emerging Threats');
   for (const ip of parseIpList(blocklistAll)) add(ip, 'blocklist.de');
+  for (const ip of parseIpList(digitalside)) add(ip, 'DigitalSide OSINT');
   for (const f of Array.isArray(feodo) ? feodo : []) {
     add(f?.ip, 'Feodo C2', { country: f?.country, port: f?.port, malware: f?.malware });
   }

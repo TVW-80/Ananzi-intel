@@ -137,6 +137,7 @@ const SOURCE_TTL = Object.freeze({
   ipsum: 12 * 60 * MIN, // rebuilt once daily; refresh twice a day
   // Worldwide-scatter attacker-IP feeds.
   cins: 60 * MIN,
+  digitalside: 3 * 60 * MIN,
   et: 60 * MIN,
   blocklistAll: 60 * MIN,
   feodo: 60 * MIN,
@@ -1072,6 +1073,7 @@ export function createAttackMapService({
     // IPsum reputation scores (keyless): ip → how many blocklists flag it.
     ipsum: async () => parseIpsum(await getText(URLS.ipsum)),
     // Worldwide-scatter attacker-IP feeds (all keyless); geolocated per-IP below.
+    digitalside: async () => await getText(URLS.digitalside),
     cins: async () => await getText(URLS.cins),
     et: async () => await getText(URLS.etCompromised),
     blocklistAll: async () => await getText(URLS.blocklistAll),
@@ -1202,6 +1204,7 @@ export function createAttackMapService({
       et: val('et') || '',
       blocklistAll: val('blocklistAll') || '',
       feodo: val('feodo') || [],
+      digitalside: val('digitalside') || '',
     });
     for (const a of attackerIps) { const n = ipsum.get(a.ip); if (n) a.ipsum = n; } // IPsum corroboration score
     const geoMap = attackerIps.length ? await ipGeo.resolve(attackerIps.map((a) => a.ip), errors) : new Map();
@@ -1334,6 +1337,7 @@ const FEED_LABELS = Object.freeze({
   exposure: 'Shodan exposure counts (free)',
   censys: 'Censys exposure counts (second opinion)',
   ipsum: 'IPsum (30+ blocklists aggregated, scored)',
+  digitalside: 'DigitalSide OSINT (malware-sample IPs)',
   cins: 'CINS Army (attacker IPs)',
   et: 'Emerging Threats (compromised IPs)',
   blocklistAll: 'blocklist.de (all attackers)',
