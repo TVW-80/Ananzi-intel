@@ -168,6 +168,7 @@ test('VulnCheck KEV index → recent exploited CVEs, newest first; bad rows drop
   ] }, 10);
   assert.equal(rows.length, 2);
   assert.equal(rows[0].cve, 'CVE-2023-2222'); // newest date_added first
+  assert.equal(rows[0].ransomware, false); // "Unknown" must NOT flag as ransomware (it contains "known")
   const acme = rows.find((r) => r.cve === 'CVE-2024-1111');
   assert.equal(acme.ransomware, true);
   assert.deepEqual(acme.reportedBy, ['https://ref/1', 'https://ref/2']);

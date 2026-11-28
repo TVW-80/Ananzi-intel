@@ -379,7 +379,8 @@ export function normalizeVulncheckKev(payload, limit = 10) {
       name: str(v?.vulnerabilityName),
       vendor: str(v?.vendorProject),
       product: str(v?.product),
-      ransomware: /known/i.test(str(v?.knownRansomwareCampaignUse)),
+      // "Unknown" contains "known" — match the exact value, not a substring.
+      ransomware: str(v?.knownRansomwareCampaignUse).trim().toLowerCase() === 'known',
       reportedBy: (v?.vulncheck_reported_exploitation || []).map((r) => str(r?.url)).filter(Boolean).slice(0, 3),
       dateAdded: str(v?.date_added).slice(0, 10),
     }))
