@@ -62,6 +62,7 @@ import {
   parseIpsum,
   normalizeIpApi,
   classifyInfra,
+  parseMirage,
 } from './attack-sources.js';
 import { enrichHijacksWithRipe } from './ripestat.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
@@ -142,6 +143,7 @@ const SOURCE_TTL = Object.freeze({
   // Worldwide-scatter attacker-IP feeds.
   cins: 60 * MIN,
   digitalside: 3 * 60 * MIN,
+  mirage: 6 * 60 * MIN, // honeypot feed rebuilt daily (24h delayed)
   et: 60 * MIN,
   blocklistAll: 60 * MIN,
   feodo: 60 * MIN,
@@ -336,6 +338,14 @@ function describeScatterIp(a) {
     });
   }
   if (a.ipsum) lines.push(ipsumLine(a.ipsum));
+  if (a.honeypot) {
+    const hp = a.honeypot;
+    lines.push({
+      text: `↳ Honeypot-verified attacker · confidence ${hp.confidence}/100`,
+      plain: `Actually caught attacking decoy systems across ${hp.networks} network${hp.networks === 1 ? '' : 's'} (${hp.sensors} sensors) — observed doing it, not just listed${hp.services ? `, hitting ${hp.services}` : ''}.`,
+      tech: `OffSeq Mirage honeypot fleet (feeds.offseq.com)${hp.tags ? ` · ${hp.tags}` : ''}${hp.attack?.length ? ` · ATT&CK ${hp.attack.join(', ')}` : ''}${hp.asOrg ? ` · ${hp.asOrg}` : ''}.`,
+    });
+  }
   if (a.malware) {
     lines.push({
       text: `↳ Malware: ${a.malware}`,
@@ -1133,6 +1143,7 @@ export function createAttackMapService({
     ipsum: async () => parseIpsum(await getText(URLS.ipsum)),
     // Worldwide-scatter attacker-IP feeds (all keyless); geolocated per-IP below.
     digitalside: async () => await getText(URLS.digitalside),
+    mirage: async () => parseMirage(await getText(URLS.mirage)),
     cins: async () => await getText(URLS.cins),
     et: async () => await getText(URLS.etCompromised),
     blocklistAll: async () => await getText(URLS.blocklistAll),
@@ -1266,6 +1277,7 @@ export function createAttackMapService({
       blocklistAll: val('blocklistAll') || '',
       feodo: val('feodo') || [],
       digitalside: val('digitalside') || '',
+      mirage: val('mirage') || [],
     });
     for (const a of attackerIps) { const n = ipsum.get(a.ip); if (n) a.ipsum = n; } // IPsum corroboration score
     const geoMap = attackerIps.length ? await ipGeo.resolve(attackerIps.map((a) => a.ip), errors) : new Map();
@@ -1400,6 +1412,7 @@ const FEED_LABELS = Object.freeze({
   censys: 'Censys exposure counts (second opinion)',
   ipsum: 'IPsum (30+ blocklists aggregated, scored)',
   digitalside: 'DigitalSide OSINT (malware-sample IPs)',
+  mirage: 'OffSeq Mirage honeypot (verified attackers · CC BY 4.0)',
   cins: 'CINS Army (attacker IPs)',
   et: 'Emerging Threats (compromised IPs)',
   blocklistAll: 'blocklist.de (all attackers)',

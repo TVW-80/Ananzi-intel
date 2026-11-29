@@ -111,7 +111,40 @@ test('Shodan count facets normalize to a total and top countries', () => {
   assert.ok(EXPOSURE_QUERIES.every((q) => q.id && q.query && q.plain && q.technical));
 });
 
-import { parseFeodoIps, buildAttackerIps } from './attack-sources.js';
+import { parseFeodoIps, buildAttackerIps, parseMirage } from './attack-sources.js';
+
+test('parseMirage reads the honeypot CSV (quoted orgs, ATT&CK list), ranked by confidence', () => {
+  const csv = [
+    'ip,asn,as_org,country,first_seen,last_seen,services,tags,cves,kev,attack,sensors,networks,hits,confidence',
+    '1.12.70.96,45090,"Tencent cloud computing (Beijing) Co., Ltd.",cn,2026-11-03T04:00:00Z,2026-11-25T16:00:00Z,http,web-exploit,,false,T1110;T1190;T1595,4,2,18,36',
+    '176.65.132.141,197170,TechTies Inc.,NL,2026-11-04T12:00:00Z,2026-11-28T09:00:00Z,mongodb,db-ransom,,false,T1190;T1485;T1486,7,5,1011,84',
+    'not-an-ip,1,Bad,US,,,,,,,,,,,50', // dropped
+  ].join('\r\n');
+  const rows = parseMirage(csv);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].ip, '176.65.132.141'); // confidence 84 > 36 → first
+  assert.equal(rows[0].country, 'NL');
+  assert.deepEqual(rows[0].attack, ['T1190', 'T1485', 'T1486']);
+  assert.equal(rows[0].sensors, 7);
+  assert.equal(rows[0].networks, 5);
+  // the quoted org with embedded comma parses as one field (country stays CN)
+  const tencent = rows.find((r) => r.ip === '1.12.70.96');
+  assert.equal(tencent.asOrg, 'Tencent cloud computing (Beijing) Co., Ltd.');
+  assert.equal(tencent.country, 'CN');
+  assert.deepEqual(parseMirage(''), []);
+});
+
+test('buildAttackerIps merges Mirage honeypot context onto an IP', () => {
+  const merged = buildAttackerIps({
+    cins: '203.0.113.9',
+    mirage: [{ ip: '203.0.113.9', country: 'CN', services: 'rdp', tags: 'rdp', attack: ['T1021.001'], confidence: 70, sensors: 4, networks: 3, asOrg: 'EvilCloud' }],
+  });
+  const r = merged.find((m) => m.ip === '203.0.113.9');
+  assert.ok(r.sources.includes('CINS Army') && r.sources.includes('OffSeq Mirage (honeypot)'));
+  assert.equal(r.honeypot.confidence, 70);
+  assert.deepEqual(r.honeypot.attack, ['T1021.001']);
+  assert.equal(r.country, 'CN');
+});
 
 test('Feodo ipblocklist JSON → C2 source IPs with country and malware; junk dropped', () => {
   const rows = parseFeodoIps([

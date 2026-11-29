@@ -475,3 +475,15 @@ test('buildScatterSources carries the most-precise accuracy radius for the area 
   // no accuracy data → null, not Infinity
   assert.equal(buildScatterSources([{ ip: '2.2.2.2', sources: ['x'] }], new Map([['2.2.2.2', { lat: 1, lon: 2, city: 'Y', country: 'US' }]]))[0].accuracy, null);
 });
+
+test('buildScatterSources renders the OffSeq Mirage honeypot line with ATT&CK context', () => {
+  const rows = buildScatterSources(
+    [{ ip: '9.9.9.9', sources: ['OffSeq Mirage (honeypot)'], honeypot: { services: 'rdp', tags: 'rdp', attack: ['T1021.001', 'T1110'], confidence: 84, sensors: 7, networks: 5, asOrg: 'TechTies' } }],
+    new Map([['9.9.9.9', { lat: 10, lon: 20, city: 'Z', country: 'NL' }]]),
+  );
+  const text = rows[0].ips[0].lines.map((l) => l.text).join('\n');
+  assert.match(text, /Honeypot-verified attacker · confidence 84\/100/);
+  const hp = rows[0].ips[0].lines.find((l) => /Honeypot-verified/.test(l.text));
+  assert.match(hp.tech, /OffSeq Mirage honeypot fleet \(feeds\.offseq\.com\)/); // CC BY attribution
+  assert.match(hp.tech, /ATT&CK T1021\.001, T1110/);
+});

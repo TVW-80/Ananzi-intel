@@ -29,6 +29,10 @@ export const URLS = Object.freeze({
   // DigitalSide OSINT Threat-Intel: malicious IPs from analysed malware samples
   // and honeypots over the last 7 days (keyless, GitHub mirror of osint.digitalside.it).
   digitalside: 'https://raw.githubusercontent.com/davidonzo/Threat-Intel/master/lists/latestips.txt',
+  // OffSeq Mirage: handshake-verified honeypot attackers, rebuilt daily, with ASN,
+  // country, targeted service, ATT&CK techniques and a confidence score. Keyless,
+  // CC BY 4.0 (credit "OffSeq Mirage" + link). The honeypot-telemetry dimension.
+  mirage: 'https://feeds.offseq.com/mirage-feed/latest/attackers-7d.csv',
   // High-volume attacker-IP lists for the worldwide scatter (all keyless).
   cins: 'https://cinsscore.com/list/ci-badguys.txt',
   etCompromised: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt',
@@ -185,27 +189,85 @@ export function parseFeodoIps(payload) {
  * @returns {Array<{ip, sources: string[], country, port, malware}>}
  */
 export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
-  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '' } = feeds;
+  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '', mirage = [] } = feeds;
   const byIp = new Map();
   const add = (ip, source, extra = {}) => {
     if (ipToInt(ip) === null) return;
-    const cur = byIp.get(ip) || { ip, sources: [], country: '', port: null, malware: '' };
+    const cur = byIp.get(ip) || { ip, sources: [], country: '', port: null, malware: '', honeypot: null };
     if (!cur.sources.includes(source)) cur.sources.push(source);
     if (extra.country && !cur.country) cur.country = extra.country;
     if (extra.port && !cur.port) cur.port = extra.port;
     if (extra.malware && !cur.malware) cur.malware = extra.malware;
+    if (extra.honeypot && !cur.honeypot) cur.honeypot = extra.honeypot;
     byIp.set(ip, cur);
   };
   for (const ip of parseIpList(cins)) add(ip, 'CINS Army');
   for (const ip of parseIpList(et)) add(ip, 'Emerging Threats');
   for (const ip of parseIpList(blocklistAll)) add(ip, 'blocklist.de');
   for (const ip of parseIpList(digitalside)) add(ip, 'DigitalSide OSINT');
+  for (const m of Array.isArray(mirage) ? mirage : []) {
+    add(m?.ip, 'OffSeq Mirage (honeypot)', {
+      country: m?.country,
+      honeypot: { services: m?.services, tags: m?.tags, attack: m?.attack || [], confidence: m?.confidence, sensors: m?.sensors, networks: m?.networks, asOrg: m?.asOrg },
+    });
+  }
   for (const f of Array.isArray(feodo) ? feodo : []) {
     add(f?.ip, 'Feodo C2', { country: f?.country, port: f?.port, malware: f?.malware });
   }
   return [...byIp.values()]
     .sort((a, b) => b.sources.length - a.sources.length || a.ip.localeCompare(b.ip))
     .slice(0, limit);
+}
+
+/** One CSV line → fields, honouring double-quoted fields with embedded commas. */
+function csvRow(line) {
+  const out = [];
+  let cur = '';
+  let q = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const c = line[i];
+    if (q) {
+      if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i += 1; } else q = false; }
+      else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+/**
+ * OffSeq Mirage attackers-7d.csv → honeypot-verified attacker records. Every row
+ * is an IP caught attacking decoy systems across multiple sensors/networks, so
+ * it's observed behaviour, not just a listing. Columns:
+ * ip,asn,as_org,country,first_seen,last_seen,services,tags,cves,kev,attack,
+ * sensors,networks,hits,confidence  (attack = ATT&CK technique ids, ';'-joined).
+ * Sorted by confidence (then hits), capped. Pure.
+ */
+export function parseMirage(text, { limit = 500 } = {}) {
+  const rows = [];
+  for (const line of str(text).split(/\r?\n/)) {
+    if (!line || line.startsWith('ip,')) continue; // blank or header
+    const f = csvRow(line);
+    if (f.length < 15) continue;
+    const ip = str(f[0]);
+    if (ipToInt(ip) === null) continue;
+    rows.push({
+      ip,
+      asn: Number(f[1]) || null,
+      asOrg: str(f[2]),
+      country: str(f[3]).toUpperCase().slice(0, 2),
+      services: str(f[6]),
+      tags: str(f[7]),
+      attack: str(f[10]).split(';').map((t) => t.trim()).filter(Boolean),
+      sensors: Number(f[11]) || 0,
+      networks: Number(f[12]) || 0,
+      hits: Number(f[13]) || 0,
+      confidence: Number(f[14]) || 0,
+    });
+  }
+  return rows.sort((a, b) => b.confidence - a.confidence || b.hits - a.hits).slice(0, limit);
 }
 
 /**
