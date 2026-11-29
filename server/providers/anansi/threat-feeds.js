@@ -18,6 +18,22 @@ const CENTROIDS = JSON.parse(
 const STATE_BY_NAME = new Map(
   Object.entries(CENTROIDS.usStates).map(([code, [, , name]]) => [name.toLowerCase(), code]),
 );
+// Reverse index of country NAME → ISO2, for feeds that give a name not a code
+// (e.g. phishunt gives "United States"). Common aliases cover name variants.
+const COUNTRY_BY_NAME = new Map([
+  ...Object.entries(CENTROIDS.countries).map(([code, [, , name]]) => [String(name).toLowerCase(), code]),
+  ['united states of america', 'US'], ['usa', 'US'], ['russian federation', 'RU'],
+  ['south korea', 'KR'], ['north korea', 'KP'], ['viet nam', 'VN'], ['czech republic', 'CZ'],
+  ['türkiye', 'TR'], ['turkey', 'TR'], ['iran', 'IR'], ['uk', 'GB'], ['united kingdom', 'GB'],
+  ['hong kong', 'HK'], ['taiwan', 'TW'], ['moldova', 'MD'], ['syria', 'SY'],
+]);
+
+/** Country NAME (or code) → ISO2, or null. For feeds that emit full names. */
+export function countryCodeFromName(nameOrCode) {
+  const key = str(nameOrCode);
+  if (iso2(key)) return key.toUpperCase();
+  return COUNTRY_BY_NAME.get(key.toLowerCase()) || null;
+}
 
 const MAX_ITEMS = 8;
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   countryCentroid,
+  countryCodeFromName,
   usStateCentroid,
   normalizeFeodo,
   normalizeAbuseIpdb,
@@ -18,6 +19,15 @@ test('centroids resolve countries and US states by code or name', () => {
   assert.equal(usStateCentroid('Virginia').code, 'VA');
   assert.equal(usStateCentroid('va').code, 'VA');
   assert.equal(usStateCentroid('Atlantis'), null);
+});
+
+test('countryCodeFromName maps full names (and aliases) to ISO codes for name-only feeds', () => {
+  assert.equal(countryCodeFromName('United States'), 'US'); // phishunt uses full names
+  assert.equal(countryCodeFromName('Germany'), 'DE');
+  assert.equal(countryCodeFromName('Russian Federation'), 'RU'); // alias
+  assert.equal(countryCodeFromName('de'), 'DE'); // a code passes through
+  assert.equal(countryCodeFromName('Narnia'), null);
+  assert.equal(countryCodeFromName(''), null);
 });
 
 test('Feodo C2 servers group per country, online weighted higher', () => {

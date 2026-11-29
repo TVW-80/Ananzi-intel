@@ -21,7 +21,7 @@
 // Every source is cached on its own schedule and fails on its own: a missing
 // key or an outage removes one ingredient, never the map. Keys come from
 // POWER UP (.env) and never leave the server.
-import { countryCentroid } from './threat-feeds.js';
+import { countryCentroid, countryCodeFromName } from './threat-feeds.js';
 import { sharedThreatIntel } from './threat-intel.js';
 import {
   URLS,
@@ -64,6 +64,7 @@ import {
   classifyInfra,
   parseMirage,
   normalizeTweetFeed,
+  parsePhishunt,
 } from './attack-sources.js';
 import { enrichHijacksWithRipe } from './ripestat.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
@@ -136,6 +137,7 @@ const SOURCE_TTL = Object.freeze({
   poc: 60 * MIN,
   ics: 6 * 60 * MIN,
   openphish: 6 * 60 * MIN, // the community feed updates every 12 hours
+  phishunt: 60 * MIN, // brand-targeted phishing, pre-geolocated, hourly
   c2intel: 6 * 60 * MIN,
   malpedia: 7 * 24 * 60 * MIN,
   exposure: 6 * 60 * MIN, // free Shodan count facets
@@ -1155,6 +1157,7 @@ export function createAttackMapService({
     digitalside: async () => await getText(URLS.digitalside),
     mirage: async () => parseMirage(await getText(URLS.mirage)),
     tweetfeed: async () => normalizeTweetFeed(await getJson(URLS.tweetfeed)),
+    phishunt: async () => parsePhishunt(await getJson(URLS.phishunt)),
     cins: async () => await getText(URLS.cins),
     et: async () => await getText(URLS.etCompromised),
     blocklistAll: async () => await getText(URLS.blocklistAll),
@@ -1298,7 +1301,12 @@ export function createAttackMapService({
     const radar = val('radar') || { pairs: [], industries: [], targets: [] };
     const pairs = buildPairs(radar.pairs);
     const malware = buildMalwarePoints(c2, malpedia);
-    const phishing = buildPhishPoints(phishHosts);
+    // phishunt.io adds brand-targeted phishing already resolved to a hosting
+    // country, so it enriches the phishing layer without spending the geo budget.
+    const phishuntHosts = (val('phishunt') || [])
+      .map((p) => ({ host: p.host, brand: p.brand, country: countryCodeFromName(p.countryName) }))
+      .filter((p) => p.country);
+    const phishing = buildPhishPoints([...phishHosts, ...phishuntHosts]);
     const certPoints = buildCertPoints(certHosts);
     const bgp = val('bgp') || { hijacks: [], leaks: [] };
     const hijacks = buildHijacks(bgp.hijacks);
@@ -1418,6 +1426,7 @@ const FEED_LABELS = Object.freeze({
   poc: 'GitHub PoC watch',
   ics: 'CISA ICS advisories',
   openphish: 'OpenPhish',
+  phishunt: 'phishunt.io (brand-targeted phishing, pre-geolocated · CC0)',
   c2intel: 'C2IntelFeeds',
   malpedia: 'Malpedia',
   exposure: 'Shodan exposure counts (free)',

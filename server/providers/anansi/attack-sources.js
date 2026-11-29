@@ -36,6 +36,9 @@ export const URLS = Object.freeze({
   // TweetFeed: community IOCs curated by security researchers on X/Twitter, each
   // tagged with a named malware family or #phishing, with the reporter. Keyless JSON.
   tweetfeed: 'https://api.tweetfeed.live/v1/week/ip',
+  // phishunt.io: active phishing sites, each pre-geolocated with the targeted
+  // brand, hosting country, ASN and cross-feed verdicts. Keyless, CC0 (GitHub mirror).
+  phishunt: 'https://raw.githubusercontent.com/0xDanielLopez/phishunt-feed/main/feed.json',
   // High-volume attacker-IP lists for the worldwide scatter (all keyless).
   cins: 'https://cinsscore.com/list/ci-badguys.txt',
   etCompromised: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt',
@@ -224,6 +227,22 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
   return [...byIp.values()]
     .sort((a, b) => b.sources.length - a.sources.length || a.ip.localeCompare(b.ip))
     .slice(0, limit);
+}
+
+/**
+ * phishunt.io feed → active phishing sites with the targeted brand and hosting
+ * country (already resolved, so no DNS/geo lookup needed). Country is a full
+ * name here; the caller maps it to an ISO code. Pure.
+ */
+export function parsePhishunt(payload, { limit = 600 } = {}) {
+  const rows = Array.isArray(payload) ? payload : [];
+  const out = [];
+  for (const r of rows) {
+    const host = str(r?.domain || r?.url);
+    if (!host) continue;
+    out.push({ host, brand: str(r?.company), countryName: str(r?.country) });
+  }
+  return out.slice(0, limit);
 }
 
 /**

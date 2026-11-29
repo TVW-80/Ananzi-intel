@@ -111,7 +111,20 @@ test('Shodan count facets normalize to a total and top countries', () => {
   assert.ok(EXPOSURE_QUERIES.every((q) => q.id && q.query && q.plain && q.technical));
 });
 
-import { parseFeodoIps, buildAttackerIps, parseMirage, normalizeTweetFeed } from './attack-sources.js';
+import { parseFeodoIps, buildAttackerIps, parseMirage, normalizeTweetFeed, parsePhishunt } from './attack-sources.js';
+
+test('parsePhishunt extracts host, targeted brand and hosting-country name', () => {
+  const rows = parsePhishunt([
+    { url: 'https://binance-red-packet.vercel.app', domain: 'binance-red-packet.vercel.app', company: 'binance', country: 'United States', ip: '64.29.17.195' },
+    { domain: 'office365.internal-alerts.com', company: 'microsoft', country: 'Germany' },
+    { company: 'x', country: 'France' }, // no host → dropped
+  ]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].host, 'binance-red-packet.vercel.app');
+  assert.equal(rows[0].brand, 'binance');
+  assert.equal(rows[0].countryName, 'United States');
+  assert.deepEqual(parsePhishunt(null), []);
+});
 
 test('normalizeTweetFeed keeps ip-type IOCs with their tag + reporter, drops the rest', () => {
   const rows = normalizeTweetFeed([
