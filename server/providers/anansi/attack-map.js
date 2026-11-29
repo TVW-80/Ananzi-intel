@@ -69,7 +69,9 @@ import {
 import { enrichHijacksWithRipe } from './ripestat.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
 import { createIpGeo } from './ip-geo.js';
+import { createHistoryStore } from './attacker-history.js';
 import { resolve4 as dnsResolve4 } from 'node:dns/promises';
+import { readFileSync as fsReadFileSync, writeFileSync as fsWriteFileSync } from 'node:fs';
 import {
   DDOS,
   FLAGS,
@@ -325,8 +327,18 @@ export function buildSources(dshieldIps, abusePoints = [], blocklistIps = []) {
  * origin has. The point is legibility: one line tells you how strongly confirmed
  * it is and what kind of place it is, before the detailed lines below.
  */
+/** One popup line for an IP's repeat-offender history (shared by both popups). */
+function repeatLine(r) {
+  return {
+    text: `↳ Repeat offender — seen on ${r.days} day${r.days === 1 ? '' : 's'} over ${r.spanDays} days${r.persistent ? ' (persistent)' : ''}`,
+    plain: `This exact address has come back: observed on ${r.days} separate day${r.days === 1 ? '' : 's'} since ${r.first}. A returning attacker, not a one-off.`,
+    tech: `Attacker history: ${r.count} sightings across ${r.days} distinct days, ${r.spanDays}-day span (first seen ${r.first}).`,
+  };
+}
+
 function provenanceBadges(o) {
   const b = [];
+  if (o.repeat) b.push(`repeat offender ${o.repeat.days}d/${o.repeat.spanDays}d${o.repeat.persistent ? ' (persistent)' : ''}`);
   if (o.honeypot) b.push(`honeypot-verified ${o.honeypot.confidence}/100`);
   if (o.ipsum) b.push(`${o.ipsum} blocklist${o.ipsum === 1 ? '' : 's'}${o.ipsum >= 5 ? ' (heavy)' : ''}`);
   if (o.community?.tag) b.push(`community ${o.community.tag}`);
@@ -361,6 +373,7 @@ function describeScatterIp(a) {
   const lines = [{ text: `${a.ip}${a.country ? ` · ${a.country}` : ''}` }];
   const prov = provenanceLine(a);
   if (prov) lines.push(prov);
+  if (a.repeat) lines.push(repeatLine(a.repeat));
   if (a.sources?.length) {
     lines.push({
       text: `↳ Listed by: ${a.sources.join(', ')}`,
@@ -442,6 +455,7 @@ export function describeIp(ip) {
   lines.push({ text: head });
   const prov = provenanceLine(ip);
   if (prov) lines.push(prov);
+  if (ip.repeat) lines.push(repeatLine(ip.repeat));
   for (const s of ip.services || []) {
     const info = SERVICE_INFO[s];
     if (info) lines.push({ text: `↳ ${info.label}`, plain: info.plain, tech: `${info.technical} (blocklist.de, last 48h)` });
@@ -696,7 +710,16 @@ export function createAttackMapService({
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   threatIntel = () => sharedThreatIntel(),
   resolve4 = (host) => dnsResolve4(host),
+  history = null,
 } = {}) {
+  // Persistent attacker history (repeat offenders + trends). File-backed by
+  // default; a failure to read/write never breaks the map (degrades in-memory).
+  const historyStore = history || createHistoryStore({
+    path: str(envSource.ATTACK_HISTORY_DB) || '.anansi-attacker-history.json',
+    now: clock,
+    readFile: (p) => { try { return fsReadFileSync(p, 'utf8'); } catch { return null; } },
+    writeFile: (p, txt) => fsWriteFileSync(p, txt),
+  });
   const ipCache = new Map(); // ip -> { at, info }
   const hostCache = new Map(); // phishing host -> { at, ip }
   const epssCache = new Map(); // CVE -> { at, value }
@@ -1306,6 +1329,13 @@ export function createAttackMapService({
     // ip-api: geolocation + infrastructure type for the busiest sources.
     const ipApiStatus = await ipApi(bySize.slice(0, IPAPI_PER_REFRESH), errors);
 
+    // Record every top attacker IP into the persistent history and attach its
+    // repeat-offender status, so the popup can say "seen again across N days".
+    for (const ip of dsh.ips) {
+      historyStore.record(ip.ip, { sources: ip.services, country: ip.ipapi?.country, infra: ip.ipapi && classifyInfra(ip.ipapi)?.type });
+      ip.repeat = historyStore.offender(ip.ip);
+    }
+
     const abusePoints = abuse && (abuse.status === 'ok' || abuse.status === 'stale') ? abuse.points || [] : [];
     const rows = buildSources(dsh.ips, abusePoints, blocklistIps);
     for (const r of rows) r.ips = r.ips.map((ip) => ({ ip: ip.ip, lines: describeIp(ip) }));
@@ -1323,7 +1353,12 @@ export function createAttackMapService({
       mirage: val('mirage') || [],
       tweetfeed: val('tweetfeed') || [],
     });
-    for (const a of attackerIps) { const n = ipsum.get(a.ip); if (n) a.ipsum = n; } // IPsum corroboration score
+    for (const a of attackerIps) {
+      const n = ipsum.get(a.ip);
+      if (n) a.ipsum = n; // IPsum corroboration score
+      historyStore.record(a.ip, { sources: a.sources, country: a.country, techniques: a.honeypot?.attack, confidence: a.honeypot?.confidence });
+      a.repeat = historyStore.offender(a.ip); // seen before? repeat offender?
+    }
     const geoMap = attackerIps.length ? await ipGeo.resolve(attackerIps.map((a) => a.ip), errors) : new Map();
     rows.push(...buildScatterSources(attackerIps, geoMap));
 
@@ -1351,10 +1386,13 @@ export function createAttackMapService({
     const epss = await epssFor([...kev.map((v) => v.cveID), ...pocs.map((p) => p.cve), ...vulncheck.map((v) => v.cve)], errors);
     const dailyReports = dsh.ips.reduce((sum, ip) => sum + ip.reports, 0);
 
+    historyStore.save(); // persist this refresh's sightings (best-effort)
     const body = {
       status: rows.length || pairs.length || malware.length ? 'ok' : 'error',
       updatedAt: new Date(clock()).toISOString(),
       target: TARGET,
+      // Attacker trends over time (repeat offenders, per-day uniques, tallies).
+      trends: historyStore.trends(),
       sources: rows,
       pairs,
       malware,

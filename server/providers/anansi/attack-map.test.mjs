@@ -31,6 +31,22 @@ test('popups lead with an at-a-glance corroboration line fusing the new signals'
   assert.doesNotMatch(describeIp({ ip: '5.5.5.5', ipsum: 2 }).map((l) => l.text).join('\n'), /At a glance/);
 });
 
+test('popups surface repeat-offender history as a badge and a line', () => {
+  const repeat = { days: 4, spanDays: 35, first: '2026-10-20', count: 9, persistent: true };
+  const di = describeIp({ ip: '1.2.3.4', ipsum: 3, repeat });
+  const text = di.map((l) => l.text).join('\n');
+  assert.match(text, /At a glance:.*repeat offender 4d\/35d \(persistent\)/);
+  assert.match(text, /Repeat offender — seen on 4 days over 35 days \(persistent\)/);
+  // scatter popup too
+  const rows = buildScatterSources(
+    [{ ip: '9.9.9.9', sources: ['CINS Army'], repeat }],
+    new Map([['9.9.9.9', { lat: 1, lon: 2, city: 'Z', country: 'US' }]]),
+  );
+  assert.ok(rows[0].ips[0].lines.some((l) => /Repeat offender — seen on 4 days/.test(l.text)));
+  // no history → no repeat line
+  assert.doesNotMatch(describeIp({ ip: '5.5.5.5', ipsum: 2 }).map((l) => l.text).join('\n'), /Repeat offender/);
+});
+
 test('describeIp shows the IPsum blocklist count, flagging the heavily-listed tier at >=5', () => {
   const low = describeIp({ ip: '1.2.3.4', ipsum: 3 }).map((l) => l.text).join('\n');
   assert.match(low, /On 3 threat blocklists \(IPsum\)/);

@@ -36,3 +36,6 @@ src/data/local_data/flipper/*.gpx
 # Sundown-towns research data you supply (README stays)
 src/data/local_data/sundown/*
 !src/data/local_data/sundown/README.md
+
+# attacker-history persistence (generated at runtime)
+.anansi-attacker-history.json
