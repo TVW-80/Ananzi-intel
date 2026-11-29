@@ -63,6 +63,7 @@ import {
   normalizeIpApi,
   classifyInfra,
   parseMirage,
+  parseMirageUrls,
   normalizeTweetFeed,
   parsePhishunt,
 } from './attack-sources.js';
@@ -149,6 +150,7 @@ const SOURCE_TTL = Object.freeze({
   cins: 60 * MIN,
   digitalside: 3 * 60 * MIN,
   mirage: 6 * 60 * MIN, // honeypot feed rebuilt daily (24h delayed)
+  mirageUrls: 6 * 60 * MIN, // honeypot payload/C2 URLs
   tweetfeed: 60 * MIN, // community IOCs, continuously updated
   et: 60 * MIN,
   blocklistAll: 60 * MIN,
@@ -1208,6 +1210,7 @@ export function createAttackMapService({
     // Worldwide-scatter attacker-IP feeds (all keyless); geolocated per-IP below.
     digitalside: async () => await getText(URLS.digitalside),
     mirage: async () => parseMirage(await getText(URLS.mirage)),
+    mirageUrls: async () => parseMirageUrls(await getText(URLS.mirageUrls)),
     tweetfeed: async () => normalizeTweetFeed(await getJson(URLS.tweetfeed)),
     phishunt: async () => parsePhishunt(await getJson(URLS.phishunt)),
     cins: async () => await getText(URLS.cins),
@@ -1300,6 +1303,7 @@ export function createAttackMapService({
       ...iocs.filter((i) => i.ip && i.threatType === 'botnet_cc').slice(0, 24),
       ...spacedSample(val('c2intel') || [], C2INTEL_SAMPLE).map((x) => ({ ...x, ioc: x.ip, source: 'C2IntelFeeds' })),
       ...spacedSample(sslblList, SSLBL_SAMPLE).map((ip) => ({ ip, ioc: ip, malware: 'SSLBL-listed botnet server', threatType: 'botnet_cc', source: 'SSLBL' })),
+      ...spacedSample(val('mirageUrls') || [], 12).map((u) => ({ ip: u.ip, ioc: u.url, malware: 'Honeypot-captured payload/C2 URL', threatType: 'payload_delivery', source: 'OffSeq Mirage' })),
     ];
     await lookupCountries(c2, budget, errors);
     const phish = val('openphish') || { total: 0, hosts: [] };
@@ -1501,6 +1505,7 @@ const FEED_LABELS = Object.freeze({
   ipsum: 'IPsum (30+ blocklists aggregated, scored)',
   digitalside: 'DigitalSide OSINT (malware-sample IPs)',
   mirage: 'OffSeq Mirage honeypot (verified attackers · CC BY 4.0)',
+  mirageUrls: 'OffSeq Mirage honeypot (payload/C2 URLs)',
   tweetfeed: 'TweetFeed (community IOCs from X/Twitter researchers)',
   cins: 'CINS Army (attacker IPs)',
   et: 'Emerging Threats (compromised IPs)',

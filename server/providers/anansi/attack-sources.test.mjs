@@ -111,7 +111,21 @@ test('Shodan count facets normalize to a total and top countries', () => {
   assert.ok(EXPOSURE_QUERIES.every((q) => q.id && q.query && q.plain && q.technical));
 });
 
-import { parseFeodoIps, buildAttackerIps, parseMirage, normalizeTweetFeed, parsePhishunt } from './attack-sources.js';
+import { parseFeodoIps, buildAttackerIps, parseMirage, parseMirageUrls, normalizeTweetFeed, parsePhishunt } from './attack-sources.js';
+
+test('parseMirageUrls keeps IP-hosted payload/C2 URLs with their staging IP', () => {
+  const rows = parseMirageUrls([
+    'http://196.251.121.142/a3f8d2/kaizen.arm',
+    'http://37.16.74.102:8001/sign?t=apache', // port stripped from host
+    'https://217.60.102.5/sh',
+    'http://evil.example.com/drop.sh', // domain-hosted → skipped (needs DNS)
+    '# comment',
+    '',
+  ].join('\n'));
+  assert.deepEqual(rows.map((r) => r.ip), ['196.251.121.142', '37.16.74.102', '217.60.102.5']);
+  assert.equal(rows[1].url, 'http://37.16.74.102:8001/sign?t=apache');
+  assert.deepEqual(parseMirageUrls(''), []);
+});
 
 test('parsePhishunt extracts host, targeted brand and hosting-country name', () => {
   const rows = parsePhishunt([

@@ -33,6 +33,7 @@ export const URLS = Object.freeze({
   // country, targeted service, ATT&CK techniques and a confidence score. Keyless,
   // CC BY 4.0 (credit "OffSeq Mirage" + link). The honeypot-telemetry dimension.
   mirage: 'https://feeds.offseq.com/mirage-feed/latest/attackers-7d.csv',
+  mirageUrls: 'https://feeds.offseq.com/mirage-feed/latest/urls-7d.txt', // honeypot-captured payload/C2 URLs
   // TweetFeed: community IOCs curated by security researchers on X/Twitter, each
   // tagged with a named malware family or #phishing, with the reporter. Keyless JSON.
   tweetfeed: 'https://api.tweetfeed.live/v1/week/ip',
@@ -312,6 +313,23 @@ export function parseMirage(text, { limit = 500 } = {}) {
     });
   }
   return rows.sort((a, b) => b.confidence - a.confidence || b.hits - a.hits).slice(0, limit);
+}
+
+/**
+ * OffSeq Mirage urls-7d.txt → honeypot-captured payload/C2 URLs. Keeps the
+ * IP-hosted ones (the majority) so the staging server can be geolocated with no
+ * DNS lookup. One URL per line. Pure. @returns {{url, ip}[]}
+ */
+export function parseMirageUrls(text, { limit = 200 } = {}) {
+  const out = [];
+  for (const line of str(text).split('\n')) {
+    const url = str(line);
+    if (!url || url[0] === '#') continue;
+    const host = (url.match(/^[a-z]+:\/\/([^/:]+)/i) || [])[1] || '';
+    if (ipToInt(host) === null) continue; // IP-hosted only — no DNS needed
+    out.push({ url, ip: host });
+  }
+  return out.slice(0, limit);
 }
 
 /**
