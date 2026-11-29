@@ -1780,8 +1780,22 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-campaign-item { font-family: var(--font-mono); font-size: 9.5px; color: #8fd46b; text-decoration: none; }
 .recon-campaign-item:hover { text-decoration: underline; }
 /* link graph */
-.recon-graph { border: 1px solid rgba(212, 175, 55, 0.18); border-radius: 2px; }
+.recon-graph { border: 1px solid rgba(212, 175, 55, 0.18); border-radius: 2px; padding: 6px; }
 .recon-graph-svg { width: 100%; height: auto; display: block; }
+.recon-graph-caption { margin: 0 0 6px; font-size: 10px; line-height: 1.4; color: #b9a97a; }
+/* Node labels drawn in the SVG: a dark halo keeps them readable over lines/dots. */
+.recon-graph-label {
+  font-size: 7px; fill: #e8d9a8; stroke: #0a0908; stroke-width: 2px;
+  paint-order: stroke; pointer-events: none;
+}
+.recon-graph-legend {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px;
+  font-size: 10px; color: #cbbd8f;
+}
+.recon-graph-legend-item { display: inline-flex; align-items: center; gap: 5px; }
+.recon-graph-legend-dot {
+  width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1px solid #0a0908;
+}
 /* incident cards */
 .recon-list { display: flex; flex-direction: column; gap: 6px; }
 .recon-card { border-left: 2px solid var(--conf, #d4af37); padding: 4px 2px 4px 7px; }

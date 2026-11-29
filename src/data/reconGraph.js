@@ -13,9 +13,14 @@ export const HOME_VICTIM = 'Hampton Roads';
 
 // Ring order (inner → outer) and colour per node type.
 export const NODE_TYPES = ['victim', 'adversary', 'technique', 'malware', 'cve', 'infra'];
-const TYPE_COLOR = {
+export const TYPE_COLOR = {
   victim: '#8fd46b', adversary: '#ff2b2b', technique: '#f4cf5e',
   malware: '#c061dd', cve: '#ff8a1f', infra: '#3fd0ff',
+};
+/** Plain-English name per node type, for the legend and tooltips. */
+export const TYPE_LABEL = {
+  victim: 'Target (you)', adversary: 'Threat actor', technique: 'ATT&CK technique',
+  malware: 'Malware', cve: 'Vulnerability (CVE)', infra: 'Infrastructure (IP / network)',
 };
 
 /**
@@ -90,7 +95,10 @@ export function layoutGraph(graph, { width = 320, height = 260 } = {}) {
     const ringR = ti >= 0 ? rings[ti] : rings[rings.length - 1];
     const k = peers.indexOf(n);
     if (ringR === 0) return { ...n, x: cx, y: cy };
-    const angle = (2 * Math.PI * k) / peers.length - Math.PI / 2;
+    // Offset each type's ring start so sparse graphs (≈1 node/type) spread into a
+    // web instead of stacking into a vertical line straight above the centre.
+    const spread = (ti * 2 * Math.PI) / NODE_TYPES.length;
+    const angle = (2 * Math.PI * k) / peers.length - Math.PI / 2 + spread;
     return { ...n, x: Math.round(cx + ringR * Math.cos(angle)), y: Math.round(cy + ringR * Math.sin(angle)) };
   });
   const pos = new Map(placed.map((n) => [n.id, n]));

@@ -15,7 +15,7 @@
  */
 import { correlateIncidents, collectReconEvents, toEvent, RECON_DISCLAIMER } from '../data/incidentCorrelation.js';
 import { buildTimeline, visibleAsOf, axisLabel } from '../data/reconTimeline.js';
-import { buildGraph, layoutGraph } from '../data/reconGraph.js';
+import { buildGraph, layoutGraph, NODE_TYPES, TYPE_COLOR, TYPE_LABEL } from '../data/reconGraph.js';
 import { narrate, caseFile } from '../data/reconNarrative.js';
 import { techniqueTrends, topRising } from '../data/reconCampaign.js';
 import { techniqueUrl } from '../data/attackTtp.js';
@@ -205,20 +205,51 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   }
 
   function renderGraph(events) {
-    const g = layoutGraph(buildGraph(events), { width: 300, height: 180 });
+    const W = 360;
+    const H = 240;
+    const g = layoutGraph(buildGraph(events), { width: W, height: H });
     if (g.nodes.length <= 1) { graphBox.replaceChildren(); graphBox.hidden = true; return; }
     graphBox.hidden = false;
-    const s = svg(doc, 'svg', { viewBox: '0 0 300 180', class: 'recon-graph-svg' });
+
+    // One plain-English line so the picture isn't a mystery.
+    const caption = el(doc, 'p', 'recon-graph-caption',
+      'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often; a line means they appeared together.');
+
+    const s = svg(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, class: 'recon-graph-svg' });
     for (const e of g.edges) s.append(svg(doc, 'line', { x1: e.a.x, y1: e.a.y, x2: e.b.x, y2: e.b.y, stroke: 'rgba(212,175,55,0.3)', 'stroke-width': 0.6 }));
+
+    const showLabels = g.nodes.length <= 22; // beyond this, labels turn into a hairball — legend + hover carry it
+    const shorten = (txt, n = 16) => (txt.length > n ? `${txt.slice(0, n - 1)}…` : txt);
     for (const n of g.nodes) {
-      const r = n.type === 'victim' ? 4 : 2 + Math.min(3, n.weight);
-      const c = svg(doc, 'circle', { cx: n.x, cy: n.y, r, fill: n.color });
+      const r = n.type === 'victim' ? 6 : 3 + Math.min(4, n.weight);
+      const c = svg(doc, 'circle', { cx: n.x, cy: n.y, r, fill: n.color, stroke: '#0a0908', 'stroke-width': 1 });
       const t = svg(doc, 'title');
-      t.textContent = `${n.type}: ${n.label}`;
+      t.textContent = `${TYPE_LABEL[n.type] || n.type}: ${n.label}`; // friendly type in the tooltip too
       c.append(t);
       s.append(c);
+      if (showLabels) {
+        const right = n.x >= W / 2;
+        const label = svg(doc, 'text', {
+          x: n.x + (right ? r + 3 : -(r + 3)), y: n.y + 2.5,
+          'text-anchor': right ? 'start' : 'end', class: 'recon-graph-label',
+        });
+        label.textContent = n.type === 'victim' ? 'You' : shorten(String(n.label));
+        s.append(label);
+      }
     }
-    graphBox.replaceChildren(s);
+
+    // Legend: decode the colours (only the types this incident actually has).
+    const present = NODE_TYPES.filter((ty) => g.nodes.some((n) => n.type === ty));
+    const legend = el(doc, 'div', 'recon-graph-legend');
+    for (const ty of present) {
+      const item = el(doc, 'span', 'recon-graph-legend-item');
+      const dot = el(doc, 'span', 'recon-graph-legend-dot');
+      dot.style.background = TYPE_COLOR[ty];
+      item.append(dot, el(doc, 'span', null, TYPE_LABEL[ty]));
+      legend.append(item);
+    }
+
+    graphBox.replaceChildren(caption, s, legend);
   }
 
   // Recompute everything from the (possibly rewound) event set.
