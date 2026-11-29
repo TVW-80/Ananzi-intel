@@ -63,6 +63,7 @@ import {
   normalizeIpApi,
   classifyInfra,
   parseMirage,
+  normalizeTweetFeed,
 } from './attack-sources.js';
 import { enrichHijacksWithRipe } from './ripestat.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
@@ -144,6 +145,7 @@ const SOURCE_TTL = Object.freeze({
   cins: 60 * MIN,
   digitalside: 3 * 60 * MIN,
   mirage: 6 * 60 * MIN, // honeypot feed rebuilt daily (24h delayed)
+  tweetfeed: 60 * MIN, // community IOCs, continuously updated
   et: 60 * MIN,
   blocklistAll: 60 * MIN,
   feodo: 60 * MIN,
@@ -344,6 +346,14 @@ function describeScatterIp(a) {
       text: `↳ Honeypot-verified attacker · confidence ${hp.confidence}/100`,
       plain: `Actually caught attacking decoy systems across ${hp.networks} network${hp.networks === 1 ? '' : 's'} (${hp.sensors} sensors) — observed doing it, not just listed${hp.services ? `, hitting ${hp.services}` : ''}.`,
       tech: `OffSeq Mirage honeypot fleet (feeds.offseq.com)${hp.tags ? ` · ${hp.tags}` : ''}${hp.attack?.length ? ` · ATT&CK ${hp.attack.join(', ')}` : ''}${hp.asOrg ? ` · ${hp.asOrg}` : ''}.`,
+    });
+  }
+  if (a.community) {
+    const c = a.community;
+    lines.push({
+      text: `↳ Community-reported${c.tag ? `: ${c.tag}` : ''}`,
+      plain: `Flagged by a security researcher on X/Twitter${c.user ? ` (@${c.user})` : ''} — usually a named malware family or an active phishing host.`,
+      tech: `TweetFeed community IOC feed (tweetfeed.live)${c.user ? ` · reporter @${c.user}` : ''}.`,
     });
   }
   if (a.malware) {
@@ -1144,6 +1154,7 @@ export function createAttackMapService({
     // Worldwide-scatter attacker-IP feeds (all keyless); geolocated per-IP below.
     digitalside: async () => await getText(URLS.digitalside),
     mirage: async () => parseMirage(await getText(URLS.mirage)),
+    tweetfeed: async () => normalizeTweetFeed(await getJson(URLS.tweetfeed)),
     cins: async () => await getText(URLS.cins),
     et: async () => await getText(URLS.etCompromised),
     blocklistAll: async () => await getText(URLS.blocklistAll),
@@ -1278,6 +1289,7 @@ export function createAttackMapService({
       feodo: val('feodo') || [],
       digitalside: val('digitalside') || '',
       mirage: val('mirage') || [],
+      tweetfeed: val('tweetfeed') || [],
     });
     for (const a of attackerIps) { const n = ipsum.get(a.ip); if (n) a.ipsum = n; } // IPsum corroboration score
     const geoMap = attackerIps.length ? await ipGeo.resolve(attackerIps.map((a) => a.ip), errors) : new Map();
@@ -1413,6 +1425,7 @@ const FEED_LABELS = Object.freeze({
   ipsum: 'IPsum (30+ blocklists aggregated, scored)',
   digitalside: 'DigitalSide OSINT (malware-sample IPs)',
   mirage: 'OffSeq Mirage honeypot (verified attackers · CC BY 4.0)',
+  tweetfeed: 'TweetFeed (community IOCs from X/Twitter researchers)',
   cins: 'CINS Army (attacker IPs)',
   et: 'Emerging Threats (compromised IPs)',
   blocklistAll: 'blocklist.de (all attackers)',

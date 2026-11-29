@@ -33,6 +33,9 @@ export const URLS = Object.freeze({
   // country, targeted service, ATT&CK techniques and a confidence score. Keyless,
   // CC BY 4.0 (credit "OffSeq Mirage" + link). The honeypot-telemetry dimension.
   mirage: 'https://feeds.offseq.com/mirage-feed/latest/attackers-7d.csv',
+  // TweetFeed: community IOCs curated by security researchers on X/Twitter, each
+  // tagged with a named malware family or #phishing, with the reporter. Keyless JSON.
+  tweetfeed: 'https://api.tweetfeed.live/v1/week/ip',
   // High-volume attacker-IP lists for the worldwide scatter (all keyless).
   cins: 'https://cinsscore.com/list/ci-badguys.txt',
   etCompromised: 'https://rules.emergingthreats.net/blockrules/compromised-ips.txt',
@@ -189,16 +192,17 @@ export function parseFeodoIps(payload) {
  * @returns {Array<{ip, sources: string[], country, port, malware}>}
  */
 export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
-  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '', mirage = [] } = feeds;
+  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '', mirage = [], tweetfeed = [] } = feeds;
   const byIp = new Map();
   const add = (ip, source, extra = {}) => {
     if (ipToInt(ip) === null) return;
-    const cur = byIp.get(ip) || { ip, sources: [], country: '', port: null, malware: '', honeypot: null };
+    const cur = byIp.get(ip) || { ip, sources: [], country: '', port: null, malware: '', honeypot: null, community: null };
     if (!cur.sources.includes(source)) cur.sources.push(source);
     if (extra.country && !cur.country) cur.country = extra.country;
     if (extra.port && !cur.port) cur.port = extra.port;
     if (extra.malware && !cur.malware) cur.malware = extra.malware;
     if (extra.honeypot && !cur.honeypot) cur.honeypot = extra.honeypot;
+    if (extra.community && !cur.community) cur.community = extra.community;
     byIp.set(ip, cur);
   };
   for (const ip of parseIpList(cins)) add(ip, 'CINS Army');
@@ -211,12 +215,33 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
       honeypot: { services: m?.services, tags: m?.tags, attack: m?.attack || [], confidence: m?.confidence, sensors: m?.sensors, networks: m?.networks, asOrg: m?.asOrg },
     });
   }
+  for (const t of Array.isArray(tweetfeed) ? tweetfeed : []) {
+    add(t?.ip, 'TweetFeed (community)', { community: { tag: t?.tag, user: t?.user } });
+  }
   for (const f of Array.isArray(feodo) ? feodo : []) {
     add(f?.ip, 'Feodo C2', { country: f?.country, port: f?.port, malware: f?.malware });
   }
   return [...byIp.values()]
     .sort((a, b) => b.sources.length - a.sources.length || a.ip.localeCompare(b.ip))
     .slice(0, limit);
+}
+
+/**
+ * TweetFeed community IOC feed → malicious-IP records with their named-threat
+ * tag and the researcher who reported it. Shape: [{date,user,type,value,tags[],
+ * tweet}]; we keep type==="ip" rows only. Pure.
+ */
+export function normalizeTweetFeed(payload, { limit = 300 } = {}) {
+  const rows = Array.isArray(payload) ? payload : [];
+  const out = [];
+  for (const r of rows) {
+    if (str(r?.type) !== 'ip') continue;
+    const ip = str(r?.value);
+    if (ipToInt(ip) === null) continue;
+    const tags = Array.isArray(r?.tags) ? r.tags.map(str).filter(Boolean) : [];
+    out.push({ ip, tag: tags.join(' '), user: str(r?.user), date: str(r?.date).slice(0, 10) });
+  }
+  return out.slice(0, limit);
 }
 
 /** One CSV line → fields, honouring double-quoted fields with embedded commas. */

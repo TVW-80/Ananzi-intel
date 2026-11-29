@@ -111,7 +111,32 @@ test('Shodan count facets normalize to a total and top countries', () => {
   assert.ok(EXPOSURE_QUERIES.every((q) => q.id && q.query && q.plain && q.technical));
 });
 
-import { parseFeodoIps, buildAttackerIps, parseMirage } from './attack-sources.js';
+import { parseFeodoIps, buildAttackerIps, parseMirage, normalizeTweetFeed } from './attack-sources.js';
+
+test('normalizeTweetFeed keeps ip-type IOCs with their tag + reporter, drops the rest', () => {
+  const rows = normalizeTweetFeed([
+    { date: '2026-11-29 12:26:31', user: 'smica83', type: 'ip', value: '200.234.120.24', tags: ['#Vidar'] },
+    { date: '2026-11-29 08:00:41', user: 'phishunt_io', type: 'ip', value: '130.12.182.58', tags: ['#phishing'] },
+    { date: '2026-11-29', user: 'x', type: 'domain', value: 'evil.com', tags: ['#x'] }, // not an ip → dropped
+    { type: 'ip', value: 'not-an-ip', tags: [] }, // bad ip → dropped
+  ]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].ip, '200.234.120.24');
+  assert.equal(rows[0].tag, '#Vidar');
+  assert.equal(rows[0].user, 'smica83');
+  assert.deepEqual(normalizeTweetFeed(null), []);
+});
+
+test('buildAttackerIps merges TweetFeed community context onto an IP', () => {
+  const merged = buildAttackerIps({
+    cins: '45.9.148.192',
+    tweetfeed: [{ ip: '45.9.148.192', tag: '#phishing', user: 'phishunt_io' }],
+  });
+  const r = merged.find((m) => m.ip === '45.9.148.192');
+  assert.ok(r.sources.includes('TweetFeed (community)'));
+  assert.equal(r.community.tag, '#phishing');
+  assert.equal(r.community.user, 'phishunt_io');
+});
 
 test('parseMirage reads the honeypot CSV (quoted orgs, ATT&CK list), ranked by confidence', () => {
   const csv = [

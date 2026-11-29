@@ -487,3 +487,14 @@ test('buildScatterSources renders the OffSeq Mirage honeypot line with ATT&CK co
   assert.match(hp.tech, /OffSeq Mirage honeypot fleet \(feeds\.offseq\.com\)/); // CC BY attribution
   assert.match(hp.tech, /ATT&CK T1021\.001, T1110/);
 });
+
+test('buildScatterSources renders the TweetFeed community line with tag and reporter', () => {
+  const rows = buildScatterSources(
+    [{ ip: '8.8.4.4', sources: ['TweetFeed (community)'], community: { tag: '#Vidar', user: 'smica83' } }],
+    new Map([['8.8.4.4', { lat: 5, lon: 6, city: 'Q', country: 'US' }]]),
+  );
+  const line = rows[0].ips[0].lines.find((l) => /Community-reported/.test(l.text));
+  assert.match(line.text, /Community-reported: #Vidar/);
+  assert.match(line.plain, /@smica83/);
+  assert.match(line.tech, /tweetfeed\.live/);
+});
