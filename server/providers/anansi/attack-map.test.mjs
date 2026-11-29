@@ -13,6 +13,24 @@ import {
   parseRssItems,
 } from './attack-map.js';
 
+test('popups lead with an at-a-glance corroboration line fusing the new signals', () => {
+  // scatter: honeypot + ipsum + community fuse into one summary at the top
+  const rows = buildScatterSources(
+    [{ ip: '9.9.9.9', sources: ['OffSeq Mirage (honeypot)', 'TweetFeed (community)'], ipsum: 6, community: { tag: '#Vidar', user: 'x' }, honeypot: { confidence: 84, sensors: 7, networks: 5, attack: [], services: 'rdp', tags: 'rdp' } }],
+    new Map([['9.9.9.9', { lat: 1, lon: 2, city: 'Z', country: 'NL' }]]),
+  );
+  const glance = rows[0].ips[0].lines[1].text; // right after the header
+  assert.match(glance, /At a glance:/);
+  assert.match(glance, /honeypot-verified 84\/100/);
+  assert.match(glance, /6 blocklists \(heavy\)/);
+  assert.match(glance, /community #Vidar/);
+  // top-IP popup: ipsum + infra type fuse; only shows with 2+ signals
+  const di = describeIp({ ip: '1.2.3.4', ipsum: 3, ipapi: { hosting: true } });
+  assert.match(di[1].text, /At a glance: 3 blocklists · datacenter/);
+  // a lone signal does not earn the summary line
+  assert.doesNotMatch(describeIp({ ip: '5.5.5.5', ipsum: 2 }).map((l) => l.text).join('\n'), /At a glance/);
+});
+
 test('describeIp shows the IPsum blocklist count, flagging the heavily-listed tier at >=5', () => {
   const low = describeIp({ ip: '1.2.3.4', ipsum: 3 }).map((l) => l.text).join('\n');
   assert.match(low, /On 3 threat blocklists \(IPsum\)/);

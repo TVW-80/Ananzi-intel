@@ -320,6 +320,31 @@ export function buildSources(dshieldIps, abusePoints = [], blocklistIps = []) {
 }
 
 /** One popup line for an IPsum reputation score (shared by both popups). */
+/**
+ * At-a-glance corroboration badges, fused from whichever enrichment signals this
+ * origin has. The point is legibility: one line tells you how strongly confirmed
+ * it is and what kind of place it is, before the detailed lines below.
+ */
+function provenanceBadges(o) {
+  const b = [];
+  if (o.honeypot) b.push(`honeypot-verified ${o.honeypot.confidence}/100`);
+  if (o.ipsum) b.push(`${o.ipsum} blocklist${o.ipsum === 1 ? '' : 's'}${o.ipsum >= 5 ? ' (heavy)' : ''}`);
+  if (o.community?.tag) b.push(`community ${o.community.tag}`);
+  const infra = o.ipapi && classifyInfra(o.ipapi);
+  if (infra) b.push(infra.label.toLowerCase());
+  else if (Array.isArray(o.sources) && o.sources.length > 1) b.push(`${o.sources.length} feeds agree`);
+  return b;
+}
+function provenanceLine(o) {
+  const b = provenanceBadges(o);
+  if (b.length < 2) return null; // a summary earns its place only when 2+ signals fuse
+  return {
+    text: `↳ At a glance: ${b.join(' · ')}`,
+    plain: 'A quick read of how strongly this origin is corroborated and what kind of place it is — the detail is below.',
+    tech: 'Fused from the enrichment sources shown beneath (honeypot, blocklists, community, infrastructure type).',
+  };
+}
+
 function ipsumLine(n) {
   const heavy = n >= 5; // on ~5+ independent lists → IPsum's high-confidence tier
   return {
@@ -334,6 +359,8 @@ function ipsumLine(n) {
 /** Popup lines for one scattered attacker IP (city-level source). */
 function describeScatterIp(a) {
   const lines = [{ text: `${a.ip}${a.country ? ` · ${a.country}` : ''}` }];
+  const prov = provenanceLine(a);
+  if (prov) lines.push(prov);
   if (a.sources?.length) {
     lines.push({
       text: `↳ Listed by: ${a.sources.join(', ')}`,
@@ -413,6 +440,8 @@ export function describeIp(ip) {
   const lines = [];
   const head = `${ip.ip}${ip.asname ? ` · ${ip.asname}` : ''}${ip.reports ? ` · ${ip.reports.toLocaleString('en-US')} DShield reports` : ''}`;
   lines.push({ text: head });
+  const prov = provenanceLine(ip);
+  if (prov) lines.push(prov);
   for (const s of ip.services || []) {
     const info = SERVICE_INFO[s];
     if (info) lines.push({ text: `↳ ${info.label}`, plain: info.plain, tech: `${info.technical} (blocklist.de, last 48h)` });
