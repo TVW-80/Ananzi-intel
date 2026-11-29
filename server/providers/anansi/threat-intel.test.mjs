@@ -62,6 +62,22 @@ test('AbuseIPDB, ransomware.live and Cloudflare normalize to country points', ()
   assert.match(cf.points[0].items[0].text, /Power outage · POWER OUTAGE/);
 });
 
+test('normalizeRansomware merges the ThreatCluster secondary feed and dedupes shared claims', () => {
+  const primary = [
+    { victim: 'Acme Corp', group: 'qilin', country: 'US', activity: 'Manufacturing', attackdate: '2026-11-28' },
+  ];
+  const secondary = { victims: [
+    { victim: 'Acme Corp', group: 'qilin', country: 'US', sector: 'Manufacturing', discovered: '2026-11-28T00:00:00Z' }, // dup → counted once
+    { victim: 'Beta Ltd', group: 'rhysida', country: 'CA', sector: 'Retail', discovered: '2026-11-28T00:00:00Z' }, // new
+  ] };
+  const rw = normalizeRansomware(primary, 'world', secondary);
+  const byCountry = Object.fromEntries(rw.points.map((p) => [p.country, p.title]));
+  assert.equal(byCountry.US, '1 victims'); // Acme not double-counted across feeds
+  assert.equal(byCountry.CA, '1 victims'); // Beta added from ThreatCluster
+  // primary-only still works when there is no secondary
+  assert.equal(normalizeRansomware(primary).points[0].country, 'US');
+});
+
 test('IODA scores map to countries or US states; zero scores are dropped', () => {
   const countries = normalizeIoda({ data: [
     { entity: { code: 'IR', name: 'Iran' }, scores: { overall: 1e6 }, event_cnt: 4 },

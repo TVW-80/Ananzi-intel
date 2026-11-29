@@ -67,7 +67,7 @@ export const COLORS = Object.freeze({
 const LAYER_TEXT = {
   'cyber-botnet-c2': ['Computers that give orders to infected machines (grouped by country).', 'abuse.ch Feodo Tracker botnet C2 IPs (Emotet, QakBot, Dridex…).'],
   'cyber-reported-attackers': ['Addresses other server owners reported for attacking them.', 'AbuseIPDB blacklist, confidence 100, grouped by country.'],
-  'cyber-ransomware': ['Organisations a ransomware gang claims to have hit, by country.', 'ransomware.live recent leak-site victims.'],
+  'cyber-ransomware': ['Organisations a ransomware gang claims to have hit, by country.', 'ransomware.live + ThreatCluster leak-site victims, merged and deduped by victim+group.'],
   'cyber-internet-outages': ['Places where the internet went dark or degraded.', 'IODA (Georgia Tech) outage scores: BGP, active probing, darknet telescope.'],
   'cyber-outage-reports': ['Confirmed internet outages and their cause (power, cable cut, government shutdown).', 'Cloudflare Radar outage annotations.'],
   'cyber-ics-exposure': ['Industrial control systems answering openly on the internet. WORLD = how many per country; 757 = individual systems around Hampton Roads.', 'Shodan tag:ics — host/count facets (WORLD) or host/search (757).'],

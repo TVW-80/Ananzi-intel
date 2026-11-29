@@ -138,21 +138,40 @@ export function normalizeAbuseIpdb(payload) {
   return groupByCountry('abuseipdb', records, { title: (g) => `${g.count} reported` });
 }
 
-// ── ransomware.live: recent leak-site victims ────────────────────────────────
-export function normalizeRansomware(payload) {
-  const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
-  const records = rows
-    .filter((r) => r && typeof r === 'object')
-    .map((r) => {
-      const victim = str(r.victim || r.post_title || r.name) || 'Unnamed victim';
-      const group = str(r.group || r.group_name);
-      const sector = str(r.activity || r.sector);
-      return {
-        country: r.country || r.countrycode || r.country_code,
-        time: toTime(r.attackdate || r.discovered || r.published || r.date || r.discovered_at),
-        text: `${victim}${group ? ` — ${group}` : ''}${sector ? ` · ${sector}` : ''}`,
-      };
+// ── ransomware leak-site victims: ransomware.live + ThreatCluster, merged ─────
+// `extra` is the optional ThreatCluster dark-web victims payload ({victims:[…]}),
+// fetched best-effort by the middleware. Two aggregators, deduped by victim+group
+// so an overlapping disclosure is counted once; grouped to one dot per country.
+export function normalizeRansomware(payload, _focus, extra = null) {
+  const seen = new Set();
+  const records = [];
+  const add = (victimRaw, group, sector, country, time) => {
+    const victim = str(victimRaw) || 'Unnamed victim';
+    if (victim !== 'Unnamed victim') {
+      const key = `${victim.toLowerCase()}|${str(group).toLowerCase()}`;
+      if (seen.has(key)) return; // same claim from both feeds → count once
+      seen.add(key);
+    }
+    records.push({
+      country,
+      time,
+      text: `${victim}${group ? ` — ${group}` : ''}${sector ? ` · ${sector}` : ''}`,
     });
+  };
+  // ransomware.live /recentvictims
+  const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
+  for (const r of rows) {
+    if (!r || typeof r !== 'object') continue;
+    add(r.victim || r.post_title || r.name, str(r.group || r.group_name), str(r.activity || r.sector),
+      r.country || r.countrycode || r.country_code,
+      toTime(r.attackdate || r.discovered || r.published || r.date || r.discovered_at));
+  }
+  // ThreatCluster dark-web victims (secondary; ISO-2 country, 'discovered' date)
+  const tc = Array.isArray(extra?.victims) ? extra.victims : [];
+  for (const v of tc) {
+    if (!v || typeof v !== 'object') continue;
+    add(v.victim, str(v.group), str(v.sector), v.country, toTime(v.discovered));
+  }
   return groupByCountry('ransomware', records, { title: (g) => `${g.count} victims` });
 }
 

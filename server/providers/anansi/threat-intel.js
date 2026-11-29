@@ -94,6 +94,9 @@ export const FEEDS = Object.freeze({
     ttl: 60 * MIN,
     keyEnv: null,
     request: () => ({ url: 'https://api.ransomware.live/v2/recentvictims', headers: {} }),
+    // A second aggregator, fetched best-effort and merged in normalize (deduped).
+    // ThreatCluster's keyless tier: last 7 days, ~10 recent rows, 24h delayed.
+    secondary: () => ({ url: 'https://threatcluster.io/api/darkweb/public/victims.json', headers: {} }),
     normalize: normalizeRansomware,
   },
   ioda: {
@@ -227,7 +230,24 @@ export function createThreatIntelMiddleware({
     } catch {
       throw new Error(`${name}: non-JSON response from ${req.redact ? label : new URL(req.url).host}`);
     }
-    const { points, total } = feed.normalize(payload, focus);
+    // Optional second source, merged inside normalize. Best-effort: if it fails
+    // or is slow, the primary feed still renders (extra stays null).
+    let extra = null;
+    if (feed.secondary) {
+      const sreq = feed.secondary(envSource, now, focus);
+      if (sreq) {
+        try {
+          const sres = await fetchImpl(sreq.url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...sreq.headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+          if (sres.ok) {
+            const stext = await sres.text();
+            if (stext.length <= MAX_BYTES) extra = JSON.parse(stext);
+          } else {
+            try { await sres.body?.cancel(); } catch { /* no-op */ }
+          }
+        } catch { /* secondary is best-effort */ }
+      }
+    }
+    const { points, total } = feed.normalize(payload, focus, extra);
     return { feed: name, status: 'ok', keyEnv: feed.keyEnv, updatedAt: new Date(now).toISOString(), error: null, points, total };
   }
 
