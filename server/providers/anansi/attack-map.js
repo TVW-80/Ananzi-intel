@@ -61,6 +61,7 @@ import {
   normalizeVulncheckKev,
   parseIpsum,
   normalizeIpApi,
+  normalizeCfIntelIp,
   classifyInfra,
   parseMirage,
   parseMirageUrls,
@@ -115,6 +116,8 @@ const GREYNOISE_TTL = 7 * 24 * 60 * MIN;
 const GREYNOISE_PER_REFRESH = 5;
 const IPAPI_TTL = 7 * 24 * 60 * MIN;
 const IPAPI_PER_REFRESH = 12; // keyless, 45/min — enrich the top shown IPs
+const CF_INTEL_TTL = 24 * 60 * MIN;
+const CF_INTEL_PER_REFRESH = 8; // account-scoped, one IP per call — the busiest few
 const VT_TTL = 24 * 60 * MIN;
 const VT_PER_REFRESH = 4; // VirusTotal free public key: 4 lookups/minute
 const CROWDSEC_TTL = 24 * 60 * MIN;
@@ -499,6 +502,19 @@ export function describeIp(ip) {
       tech: `CrowdSec CTI reputation=${cs.reputation}${cs.behaviors.length ? ` · behaviors: ${cs.behaviors.join(', ')}` : ''}${cs.classifications.length ? ` · ${cs.classifications.join(', ')}` : ''}${cs.lastSeen ? ` · last seen ${cs.lastSeen}` : ''}.`,
     });
   }
+  // Cloudflare IP Intelligence: a second opinion from a source that sees a huge
+  // slice of global traffic — its threat categories + what kind of network this is.
+  const cf = ip.cfintel;
+  if (cf && (cf.risks.length || cf.infraLabel)) {
+    const infra = cf.infraLabel ? `${cf.infraLabel}${cf.asOrg ? ` · ${cf.asOrg}` : ''}` : cf.asOrg;
+    lines.push({
+      text: `↳ Cloudflare: ${cf.risks.length ? cf.risks.join(', ') : 'no threat category'}${infra ? ` (${infra})` : ''}`,
+      plain: cf.risks.length
+        ? `Cloudflare's own intelligence tags this address as: ${cf.risks.join(', ').toLowerCase()}.`
+        : 'Cloudflare knows this network but has not tagged the address with a threat category.',
+      tech: `Cloudflare Security Center IP Intelligence${cf.risks.length ? ` risk_types: ${cf.risks.join(', ')}` : ''}${cf.infraType ? ` · ${cf.infraType}` : ''}${cf.asOrg ? ` · ${cf.asOrg}` : ''}.`,
+    });
+  }
   // Shodan InternetDB (free, keyless): what the attacker's own box looks like.
   const idb = ip.internetdb;
   if (idb) {
@@ -727,6 +743,7 @@ export function createAttackMapService({
   const epssCache = new Map(); // CVE -> { at, value }
   const gnCache = new Map(); // ip -> { at, info }
   const ipApiCache = new Map(); // ip -> { at, info } for ip-api geolocation + infra
+  const cfIntelCache = new Map(); // ip -> { at, info } for Cloudflare IP Intelligence
   const geoCache = new Map(); // ip -> { at, geo } for the worldwide scatter
   const gnBudget = { day: '', used: 0 };
   const idbCache = new Map(); // ip -> { at, info } (Shodan InternetDB)
@@ -994,6 +1011,51 @@ export function createAttackMapService({
         if (info) ip.ipapi = info;
       } catch (err) {
         errors.push(`ip-api: ${err.message}`);
+        status = 'error';
+        break;
+      }
+      await sleep(LOOKUP_GAP_MS);
+    }
+    return status;
+  }
+
+  /**
+   * Cloudflare Security Center IP Intelligence — a second opinion on the busiest
+   * attacker IPs from a source that sees a huge slice of global traffic: its own
+   * threat categories + infrastructure type. Account-scoped, so it needs both the
+   * Radar token (CLOUDFLARE_API_TOKEN) AND CLOUDFLARE_ACCOUNT_ID, with the token
+   * carrying Account › Intel:Read. Degrades honestly: no account id → key-required;
+   * 401/403 (token lacks Intel scope, or the plan lacks the entitlement) → off.
+   */
+  async function cloudflareIntel(ips, errors) {
+    const token = env('CLOUDFLARE_API_TOKEN');
+    const account = env('CLOUDFLARE_ACCOUNT_ID');
+    if (!token || !account) return 'key-required';
+    let asked = 0;
+    let status = 'ok';
+    for (const ip of ips) {
+      const hit = cfIntelCache.get(ip.ip);
+      if (hit && clock() - hit.at < CF_INTEL_TTL) {
+        if (hit.info) ip.cfintel = hit.info;
+        continue;
+      }
+      if (asked >= CF_INTEL_PER_REFRESH) continue;
+      asked += 1;
+      try {
+        const res = await request(URLS.cfIntelIp(account, ip.ip), { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+        if (res.status === 429) { errors.push('Cloudflare Intel: rate limited'); try { await res.body?.cancel(); } catch { /* no-op */ } break; }
+        if (res.status === 401 || res.status === 403) {
+          // Token lacks Account › Intel:Read, or the plan has no Intel entitlement.
+          errors.push(`Cloudflare Intel: HTTP ${res.status} (token needs Account › Intel:Read + plan entitlement)`);
+          try { await res.body?.cancel(); } catch { /* no-op */ }
+          return 'off';
+        }
+        if (!res.ok) { errors.push(`Cloudflare Intel: HTTP ${res.status}`); status = 'error'; break; }
+        const info = normalizeCfIntelIp(JSON.parse((await res.text()) || '{}'));
+        cfIntelCache.set(ip.ip, { at: clock(), info });
+        if (info) ip.cfintel = info;
+      } catch (err) {
+        errors.push(`Cloudflare Intel: ${err.message}`);
         status = 'error';
         break;
       }
@@ -1332,6 +1394,9 @@ export function createAttackMapService({
     const csStatus = await crowdsec(bySize.slice(0, 8), errors);
     // ip-api: geolocation + infrastructure type for the busiest sources.
     const ipApiStatus = await ipApi(bySize.slice(0, IPAPI_PER_REFRESH), errors);
+    // Cloudflare IP Intelligence: a second-opinion threat verdict on the busiest
+    // IPs (account-scoped; honest-degrades when the token/plan can't reach it).
+    const cfIntelStatus = await cloudflareIntel(bySize.slice(0, CF_INTEL_PER_REFRESH), errors);
 
     // Record every top attacker IP into the persistent history and attach its
     // repeat-offender status, so the popup can say "seen again across N days".
@@ -1464,6 +1529,7 @@ export function createAttackMapService({
         { id: 'virustotal', label: env('VIRUSTOTAL_API_KEY') ? 'VirusTotal (IP reputation)' : 'VirusTotal (add VIRUSTOTAL_API_KEY)', status: vtStatus, keyEnv: 'VIRUSTOTAL_API_KEY' },
         { id: 'crowdsec', label: env('CROWDSEC_API_KEY') ? 'CrowdSec CTI (crowd IP reputation)' : 'CrowdSec CTI (add CROWDSEC_API_KEY)', status: csStatus, keyEnv: 'CROWDSEC_API_KEY' },
         { id: 'ipapi', label: 'ip-api.com (geolocation + infrastructure type, keyless)', status: ipApiStatus },
+        { id: 'cfintel', label: env('CLOUDFLARE_ACCOUNT_ID') ? 'Cloudflare IP Intelligence (threat categories + infra)' : 'Cloudflare IP Intelligence (add CLOUDFLARE_ACCOUNT_ID + Intel:Read token)', status: cfIntelStatus, keyEnv: 'CLOUDFLARE_ACCOUNT_ID' },
       ],
       errors,
     };

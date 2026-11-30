@@ -20,6 +20,11 @@ export const URLS = Object.freeze({
   // infrastructure flags that say WHAT kind of address this is (hosting/proxy/mobile).
   ipApi: (ip) => `http://ip-api.com/json/${ip}?fields=status,message,country,countryCode,regionName,city,lat,lon,isp,org,as,asname,reverse,mobile,proxy,hosting,query`,
   crowdsec: (ip) => `https://cti.api.crowdsec.net/v2/smoke/${ip}`,
+  // Cloudflare Security Center IP Intelligence: Cloudflare's own threat-category
+  // verdict + infrastructure type for an IP. Account-scoped — needs CLOUDFLARE_ACCOUNT_ID
+  // and a token with Account › Intel:Read (plus the plan entitlement). A second
+  // opinion from a source that sees a huge slice of global traffic.
+  cfIntelIp: (account, ip) => `https://api.cloudflare.com/client/v4/accounts/${account}/intel/ip?ipv4=${encodeURIComponent(ip)}`,
   vulncheckKev: (limit = 100) => `https://api.vulncheck.com/v3/index/vulncheck-kev?limit=${limit}`,
   censysAggregate: (query, field = 'location.country_code', buckets = 20) =>
     `https://search.censys.io/api/v2/hosts/aggregate?q=${encodeURIComponent(query)}&field=${encodeURIComponent(field)}&num_buckets=${buckets}`,
@@ -345,6 +350,34 @@ export function normalizeIpApi(payload) {
     reverse: str(payload.reverse),
     mobile: Boolean(payload.mobile), proxy: Boolean(payload.proxy), hosting: Boolean(payload.hosting),
   };
+}
+
+const CF_INFRA_LABEL = Object.freeze({ hosting_provider: 'hosting provider', isp: 'ISP', organization: 'organization' });
+
+/**
+ * Cloudflare IP Intelligence overview → compact second-opinion verdict. Pure.
+ * Shape (from Cloudflare's OpenAPI spec): result[].belongs_to_ref{country,
+ * description,type} + result[].risk_types[]{name}. @returns {{country, asOrg,
+ * infraType, infraLabel, risks:string[]}|null}
+ */
+export function normalizeCfIntelIp(payload) {
+  const row = Array.isArray(payload?.result) ? payload.result[0] : null;
+  if (!row) return null;
+  const ref = row.belongs_to_ref || {};
+  const type = str(ref.type);
+  const risks = Array.isArray(row.risk_types)
+    ? [...new Set(row.risk_types.map((r) => str(r?.name)).filter(Boolean))]
+    : [];
+  const out = {
+    country: str(ref.country).toUpperCase(),
+    asOrg: str(ref.description),
+    infraType: type,
+    infraLabel: CF_INFRA_LABEL[type] || type,
+    risks,
+  };
+  // Nothing useful came back (no network identity, no risk tags) → treat as a miss.
+  if (!out.asOrg && !out.infraType && !risks.length) return null;
+  return out;
 }
 
 /**

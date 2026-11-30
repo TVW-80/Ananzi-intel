@@ -111,7 +111,29 @@ test('Shodan count facets normalize to a total and top countries', () => {
   assert.ok(EXPOSURE_QUERIES.every((q) => q.id && q.query && q.plain && q.technical));
 });
 
-import { parseFeodoIps, buildAttackerIps, parseMirage, parseMirageUrls, normalizeTweetFeed, parsePhishunt } from './attack-sources.js';
+import { parseFeodoIps, buildAttackerIps, parseMirage, parseMirageUrls, normalizeTweetFeed, parsePhishunt, normalizeCfIntelIp } from './attack-sources.js';
+
+test('normalizeCfIntelIp reads Cloudflare IP Intelligence threat categories + infra', () => {
+  const out = normalizeCfIntelIp({
+    success: true,
+    result: [{
+      ip: '193.106.191.8',
+      belongs_to_ref: { country: 'ru', description: 'CHANG WAY TECHNOLOGIES', type: 'hosting_provider', value: '57523' },
+      risk_types: [{ id: 131, name: 'Phishing', super_category_id: 21 }, { id: 133, name: 'Malware', super_category_id: 21 }, { id: 131, name: 'Phishing', super_category_id: 21 }],
+    }],
+  });
+  assert.equal(out.country, 'RU');
+  assert.equal(out.asOrg, 'CHANG WAY TECHNOLOGIES');
+  assert.equal(out.infraType, 'hosting_provider');
+  assert.equal(out.infraLabel, 'hosting provider'); // humanized
+  assert.deepEqual(out.risks, ['Phishing', 'Malware']); // deduped, order kept
+  // a bare network reference with no risk tags still counts (infra is useful)
+  assert.deepEqual(normalizeCfIntelIp({ result: [{ belongs_to_ref: { type: 'isp' } }] }), { country: '', asOrg: '', infraType: 'isp', infraLabel: 'ISP', risks: [] });
+  // empty / nothing useful → null (honest miss)
+  assert.equal(normalizeCfIntelIp({ result: [] }), null);
+  assert.equal(normalizeCfIntelIp({ result: [{ belongs_to_ref: {}, risk_types: [] }] }), null);
+  assert.equal(normalizeCfIntelIp(null), null);
+});
 
 test('parseMirageUrls keeps IP-hosted payload/C2 URLs with their staging IP', () => {
   const rows = parseMirageUrls([
