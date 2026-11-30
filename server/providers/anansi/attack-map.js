@@ -1336,7 +1336,13 @@ export function createAttackMapService({
     // Record every top attacker IP into the persistent history and attach its
     // repeat-offender status, so the popup can say "seen again across N days".
     for (const ip of dsh.ips) {
-      historyStore.record(ip.ip, { sources: ip.services, country: ip.ipapi?.country, infra: ip.ipapi && classifyInfra(ip.ipapi)?.type });
+      historyStore.record(ip.ip, {
+        sources: ip.services,
+        country: ip.ipapi?.country,
+        infra: ip.ipapi && classifyInfra(ip.ipapi)?.type,
+        asn: ip.ipapi?.as, // "AS#### Org" — stable network key for the leaderboard
+        asname: ip.ipapi?.asname,
+      });
       ip.repeat = historyStore.offender(ip.ip);
     }
 
@@ -1360,7 +1366,16 @@ export function createAttackMapService({
     for (const a of attackerIps) {
       const n = ipsum.get(a.ip);
       if (n) a.ipsum = n; // IPsum corroboration score
-      historyStore.record(a.ip, { sources: a.sources, country: a.country, techniques: a.honeypot?.attack, confidence: a.honeypot?.confidence });
+      historyStore.record(a.ip, {
+        sources: a.sources,
+        country: a.country,
+        techniques: a.honeypot?.attack,
+        confidence: a.honeypot?.confidence,
+        // Mirage carries the numeric ASN + org directly; normalize to the same
+        // "AS#### Org" key shape ip-api uses so both feeds land on one network row.
+        asn: a.honeypot?.asn ? `AS${a.honeypot.asn}${a.honeypot.asOrg ? ` ${a.honeypot.asOrg}` : ''}` : undefined,
+        asname: a.honeypot?.asOrg,
+      });
       a.repeat = historyStore.offender(a.ip); // seen before? repeat offender?
     }
     const geoMap = attackerIps.length ? await ipGeo.resolve(attackerIps.map((a) => a.ip), errors) : new Map();

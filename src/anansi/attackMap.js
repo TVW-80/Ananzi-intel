@@ -142,6 +142,55 @@ function el(tag, cls, text) {
   return node;
 }
 
+// Threat-score → status color (higher = redder). The number is always shown as
+// text beside it, so color is a secondary cue, never the only one.
+function scoreColor(score) {
+  const s = Number(score) || 0;
+  if (s >= 70) return '#ff2b2b'; // red — persistent, multi-source, verified
+  if (s >= 40) return '#e8a81a'; // amber — corroborated but not yet entrenched
+  return '#8a8f98'; // gray — thin / one-off
+}
+
+// One-series sparkline of daily unique attacker IPs, drawn as inline SVG so it
+// themes with the HUD. Single series (theme gold), so no legend is needed — the
+// caption names it. Peak and latest values are labeled directly on the line.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function sparkline(perDay, label) {
+  const W = 240; const H = 46; const pad = 5;
+  const vals = perDay.map((d) => Math.max(0, Number(d.uniqueIps) || 0));
+  const n = vals.length;
+  const max = Math.max(1, ...vals);
+  const xAt = (i) => pad + (n <= 1 ? (W - 2 * pad) / 2 : (i * (W - 2 * pad)) / (n - 1));
+  const yAt = (v) => H - pad - (v / max) * (H - 2 * pad);
+  const line = vals.map((v, i) => `${i ? 'L' : 'M'}${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`).join(' ');
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('class', 'attack-map-spark');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${label}: ${vals.join(', ')}`);
+  // filled area under the line for shape at a glance
+  const area = document.createElementNS(SVG_NS, 'path');
+  area.setAttribute('class', 'attack-map-spark-area');
+  area.setAttribute('d', `${line} L${xAt(n - 1).toFixed(1)} ${H - pad} L${xAt(0).toFixed(1)} ${H - pad} Z`);
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('class', 'attack-map-spark-line');
+  path.setAttribute('d', line);
+  svg.append(area, path);
+  // latest-point marker
+  const dot = document.createElementNS(SVG_NS, 'circle');
+  dot.setAttribute('class', 'attack-map-spark-dot');
+  dot.setAttribute('cx', xAt(n - 1).toFixed(1));
+  dot.setAttribute('cy', yAt(vals[n - 1]).toFixed(1));
+  dot.setAttribute('r', '2.6');
+  svg.append(dot);
+  const fig = el('figure', 'attack-map-spark-fig');
+  const peak = Math.max(...vals);
+  const cap = el('figcaption', 'attack-map-spark-cap', `${label} · peak ${fmt(peak)}, latest ${fmt(vals[n - 1])}`);
+  fig.append(svg, cap);
+  return fig;
+}
+
 // ── HUD (counter, sources, ports, FortiGuard ticker) ─────────────────────────
 // Docked top-center as a slim strip by default; drag the header to move it, "–" folds it to
 // the counter. Position and fold state are remembered in this browser.
@@ -523,6 +572,36 @@ function createHud({ onReplay = null } = {}) {
       section('ALERTS — PLAIN ENGLISH + TECHNICAL', alerts.length ? alerts : [el('p', 'attack-map-plain', 'No alerts yet — add keys in POWER UP or wait for the next refresh.')]),
     ];
     if (exposure.length) sections.push(section('EXPOSED TO THE INTERNET (Shodan counts, free)', exposure));
+    // TRENDS — the persistent attacker history (repeat offenders, worst networks,
+    // daily volume). Reads body.trends; absent/empty until history accrues, in
+    // which case the whole section is skipped (honest degradation).
+    const t = b.trends;
+    if (t && (t.perDay?.length || t.worstNetworks?.length || t.repeatOffenders?.length)) {
+      const nodes = [el('p', 'attack-map-tech', `${fmt(t.tracked || 0)} attacker IPs tracked over ${t.windowDays || 30}d · ${fmt(t.repeatCount || 0)} are repeat offenders`)];
+      if (t.perDay?.length >= 2) nodes.push(sparkline(t.perDay, 'Unique attacker IPs / day'));
+      if (t.worstNetworks?.length) {
+        const ul = el('ul', 'attack-map-leaderboard');
+        for (const nw of t.worstNetworks) {
+          ul.append(li(nw.asname || nw.asn, `${fmt(nw.ipCount)} IP${nw.ipCount === 1 ? '' : 's'}`, {
+            color: scoreColor(nw.maxScore),
+            tip: `${nw.asn} — ${fmt(nw.ipCount)} distinct attacker IPs in the window · worst IP ${nw.maxScore}/100, avg ${nw.avgScore}/100. A network hosting many offenders is a likelier bad actor than one hosting a single loud IP.`,
+          }));
+        }
+        nodes.push(el('h5', 'attack-map-sub', 'WORST NETWORKS — most attacker IPs hosted'), ul);
+      }
+      if (t.repeatOffenders?.length) {
+        const ul = el('ul', 'attack-map-leaderboard');
+        for (const o of t.repeatOffenders) {
+          const tech = o.techniques?.length ? ` · ${o.techniques.slice(0, 4).join(', ')}` : '';
+          ul.append(li(o.ip, `${o.score}/100`, {
+            color: scoreColor(o.score),
+            tip: `seen ${o.days} day${o.days === 1 ? '' : 's'} across ${o.spanDays}d${o.persistent ? ' (persistent)' : ''}${o.country ? ` · ${o.country}` : ''} · corroborated by ${(o.sources || []).join(', ') || '—'}${tech}`,
+          }));
+        }
+        nodes.push(el('h5', 'attack-map-sub', 'TOP REPEAT OFFENDERS — sortable threat score'), ul);
+      }
+      sections.push(section('TRENDS — WHO KEEPS COMING BACK', nodes));
+    }
     sections.push(
       section('WHAT YOU’RE LOOKING AT (full key: LEGEND, bottom-right)', legend),
       section('SOURCES', feeds),

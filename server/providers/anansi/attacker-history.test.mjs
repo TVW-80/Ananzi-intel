@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyStore, recordSighting, repeatOffender, pruneHistory, computeTrends, createHistoryStore,
+  emptyStore, recordSighting, repeatOffender, pruneHistory, computeTrends, createHistoryStore, threatScore,
 } from './attacker-history.js';
 
 const DAY = 86_400_000;
@@ -60,6 +60,48 @@ test('computeTrends reports per-day uniques, repeat offenders and tallies over t
   assert.equal(nov29.uniqueIps, 2); // both IPs seen that day
   assert.equal(nov29.newIps, 1); // only 8.8.8.8 is first-seen that day
   assert.deepEqual(tr.byCountry[0], { key: 'CN', count: 1 });
+});
+
+test('threatScore rewards corroboration and persistence, floors thin one-offs', () => {
+  // a thin, single-source, single-day IP scores near zero
+  const thin = { sources: ['CINS'], techniques: [], maxConfidence: 0, infra: '', first: '2026-11-29', last: '2026-11-29', days: ['2026-11-29'] };
+  assert.ok(threatScore(thin) <= 5);
+  // a persistent, multi-source, honeypot-verified actor on hosting infra scores high
+  const bad = {
+    sources: ['CINS', 'OffSeq Mirage (honeypot)', 'TweetFeed', 'DigitalSide', 'Emerging Threats', 'IPsum'],
+    techniques: ['T1110', 'T1190', 'T1046', 'T1021', 'T1595'],
+    maxConfidence: 95, infra: 'hosting',
+    first: '2026-10-01', last: '2026-11-29', days: ['2026-10-01', '2026-10-15', '2026-11-01', '2026-11-20', '2026-11-29'],
+  };
+  const s = threatScore(bad);
+  assert.ok(s >= 85, `expected a high score, got ${s}`);
+  assert.ok(s <= 100);
+  assert.ok(threatScore(bad) > threatScore(thin));
+  assert.equal(threatScore(null), 0);
+});
+
+test('recordSighting captures network identity and computeTrends ranks worst networks', () => {
+  const s = emptyStore();
+  const asn = 'AS9009 M247';
+  // three IPs on one bad ASN, each a repeat offender; one IP on a quieter ASN
+  for (const ip of ['1.1.1.1', '1.1.1.2', '1.1.1.3']) {
+    recordSighting(s, ip, { sources: ['CINS', 'Mirage'], country: 'RU', asn, asname: 'M247', confidence: 80 }, t('2026-10-01'));
+    recordSighting(s, ip, { sources: ['TweetFeed'], asn, asname: 'M247' }, t('2026-11-20'));
+  }
+  recordSighting(s, '2.2.2.2', { sources: ['CINS'], asn: 'AS14061 DigitalOcean', asname: 'DigitalOcean' }, t('2026-11-29'));
+  assert.equal(s.ips['1.1.1.1'].asn, asn);
+  assert.equal(s.ips['1.1.1.1'].asname, 'M247');
+  const tr = computeTrends(s, { now: t('2026-11-29'), windowDays: 90 });
+  assert.ok(Array.isArray(tr.worstNetworks));
+  assert.equal(tr.worstNetworks[0].asn, asn); // the ASN hosting the most attacker IPs leads
+  assert.equal(tr.worstNetworks[0].ipCount, 3);
+  assert.ok(tr.worstNetworks[0].maxScore >= tr.worstNetworks[0].avgScore);
+  // repeat offenders now carry a sortable score, sorted high-first
+  assert.ok(tr.repeatOffenders.length >= 1);
+  assert.equal(typeof tr.repeatOffenders[0].score, 'number');
+  for (let i = 1; i < tr.repeatOffenders.length; i += 1) {
+    assert.ok(tr.repeatOffenders[i - 1].score >= tr.repeatOffenders[i].score);
+  }
 });
 
 test('createHistoryStore loads, records, flags and saves through injected I/O', () => {

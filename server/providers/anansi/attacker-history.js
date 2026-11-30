@@ -29,7 +29,7 @@ export function recordSighting(store, ip, ctx = {}, now = Date.now()) {
   if (!str(ip)) return store;
   const d = dayOf(now);
   const ips = store.ips || (store.ips = {});
-  const e = ips[ip] || (ips[ip] = { first: d, last: d, days: [], count: 0, sources: [], countries: [], techniques: [], maxConfidence: 0, infra: '' });
+  const e = ips[ip] || (ips[ip] = { first: d, last: d, days: [], count: 0, sources: [], countries: [], techniques: [], maxConfidence: 0, infra: '', asn: '', asname: '' });
   if (d > e.last) e.last = d;
   if (d < e.first) e.first = d;
   e.count += 1;
@@ -39,7 +39,36 @@ export function recordSighting(store, ip, ctx = {}, now = Date.now()) {
   for (const t of ctx.techniques || []) uniqPush(e.techniques, t, 24);
   if (Number(ctx.confidence) > e.maxConfidence) e.maxConfidence = Number(ctx.confidence);
   if (ctx.infra && !e.infra) e.infra = str(ctx.infra);
+  // Network identity (from ip-api/Mirage enrichment) — the ASN leaderboard reads these.
+  if (ctx.asn && !e.asn) e.asn = str(ctx.asn);
+  if (ctx.asname && !e.asname) e.asname = str(ctx.asname);
   return store;
+}
+
+/**
+ * One sortable 0–100 threat score per IP — the "at a glance" provenance line
+ * formalized so networks and offenders can be ranked. Pure, deterministic. The
+ * weights reward *corroboration and persistence* over any single loud signal:
+ *   • multi-source agreement (≤30) — the strongest honest signal we have;
+ *   • repeat-offender persistence (≤30) — distinct days × span, capped;
+ *   • honeypot confidence (≤20) — Mirage's own 0–100 verdict;
+ *   • technique breadth (≤10) and risky hosting infra (≤10).
+ * A one-off single-source IP floors near 0; a persistent, multi-source,
+ * honeypot-verified actor on bulletproof hosting approaches 100.
+ */
+export function threatScore(entry) {
+  if (!entry) return 0;
+  const sources = Array.isArray(entry.sources) ? entry.sources.length : 0;
+  const techniques = Array.isArray(entry.techniques) ? entry.techniques.length : 0;
+  const ro = repeatOffender(entry);
+  const corroboration = Math.min(sources, 6) / 6 * 30;
+  const persistence = ro
+    ? Math.min(ro.days, 8) / 8 * 18 + Math.min(ro.spanDays, 60) / 60 * 12
+    : 0;
+  const confidence = Math.min(Math.max(Number(entry.maxConfidence) || 0, 0), 100) / 100 * 20;
+  const breadth = Math.min(techniques, 5) / 5 * 10;
+  const infra = /bulletproof|hosting|datacenter|data center|vpn|proxy/i.test(entry.infra || '') ? 10 : 0;
+  return Math.round(Math.min(100, corroboration + persistence + confidence + breadth + infra));
 }
 
 /**
@@ -76,9 +105,10 @@ export function computeTrends(store, { now = Date.now(), windowDays = 30, topN =
   const offenders = [];
   const byCountry = new Map();
   const byTechnique = new Map();
+  const byNetwork = new Map(); // asn -> { asn, asname, ipCount, maxScore, scoreSum }
   for (const [ip, e] of Object.entries(ips)) {
     const ro = repeatOffender(e);
-    if (ro) offenders.push({ ip, ...ro, sources: e.sources, country: e.countries[0] || '', techniques: e.techniques });
+    if (ro) offenders.push({ ip, ...ro, score: threatScore(e), sources: e.sources, country: e.countries[0] || '', techniques: e.techniques });
     for (const d of e.days) {
       if (d < start) continue;
       const pd = perDay.get(d) || { date: d, uniqueIps: 0, newIps: 0 };
@@ -89,10 +119,26 @@ export function computeTrends(store, { now = Date.now(), windowDays = 30, topN =
     if (e.last >= start) {
       for (const c of e.countries) byCountry.set(c, (byCountry.get(c) || 0) + 1);
       for (const t of e.techniques) byTechnique.set(t, (byTechnique.get(t) || 0) + 1);
+      if (e.asn) {
+        const n = byNetwork.get(e.asn) || { asn: e.asn, asname: e.asname || '', ipCount: 0, scoreSum: 0, maxScore: 0 };
+        const sc = threatScore(e);
+        n.ipCount += 1;
+        n.scoreSum += sc;
+        if (sc > n.maxScore) n.maxScore = sc;
+        if (!n.asname && e.asname) n.asname = e.asname;
+        byNetwork.set(e.asn, n);
+      }
     }
   }
   const topEntries = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([key, count]) => ({ key, count }));
-  offenders.sort((a, b) => b.days - a.days || b.spanDays - a.spanDays);
+  offenders.sort((a, b) => b.score - a.score || b.days - a.days || b.spanDays - a.spanDays);
+  // Worst networks: rank ASNs by how many distinct attacker IPs they host, then by
+  // their worst IP's score — a concentration signal (a network hosting many
+  // offenders is a likelier bad actor than one hosting a single loud IP).
+  const worstNetworks = [...byNetwork.values()]
+    .map((n) => ({ asn: n.asn, asname: n.asname, ipCount: n.ipCount, maxScore: n.maxScore, avgScore: Math.round(n.scoreSum / n.ipCount) }))
+    .sort((a, b) => b.ipCount - a.ipCount || b.maxScore - a.maxScore)
+    .slice(0, topN);
   return {
     tracked: Object.keys(ips).length,
     windowDays,
@@ -101,6 +147,7 @@ export function computeTrends(store, { now = Date.now(), windowDays = 30, topN =
     repeatCount: offenders.length,
     byCountry: topEntries(byCountry),
     byTechnique: topEntries(byTechnique),
+    worstNetworks,
   };
 }
 

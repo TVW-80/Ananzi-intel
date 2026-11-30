@@ -1050,6 +1050,33 @@ body.console-mode #command-dock.angular-panel {
 .attack-map-feed-error b,
 .attack-map-feed-stale b { color: #ff8a1f; }
 
+/* TRENDS section: daily-volume sparkline + ASN / repeat-offender leaderboards. */
+.attack-map-sub {
+  margin: 9px 0 3px;
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--text-secondary);
+}
+.attack-map-spark-fig { margin: 4px 0 2px; }
+.attack-map-spark { display: block; width: 100%; height: 46px; }
+.attack-map-spark-line { fill: none; stroke: #d4af37; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.attack-map-spark-area { fill: rgba(212, 175, 55, 0.14); stroke: none; }
+.attack-map-spark-dot { fill: #d4af37; stroke: var(--surface, #191919); stroke-width: 1.5; }
+.attack-map-spark-cap { margin-top: 2px; font-size: 8.5px; letter-spacing: 0.08em; color: var(--text-secondary); font-family: var(--font-mono); }
+.attack-map-leaderboard { list-style: none; margin: 2px 0 0; padding: 0; }
+.attack-map-leaderboard li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0 2px 7px;
+  border-left: 2px solid var(--bar, #8a8f98);
+  font-size: 10px;
+  line-height: 1.35;
+}
+.attack-map-leaderboard li span { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attack-map-leaderboard li b { font-weight: 600; text-align: right; color: var(--text-secondary); font-family: var(--font-mono); white-space: nowrap; }
+
 /* FortiGuard ticker: a strip inside the HUD, not a screen-wide bar. */
 .attack-map-ticker {
   display: flex;

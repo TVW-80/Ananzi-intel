@@ -216,7 +216,7 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
   for (const m of Array.isArray(mirage) ? mirage : []) {
     add(m?.ip, 'OffSeq Mirage (honeypot)', {
       country: m?.country,
-      honeypot: { services: m?.services, tags: m?.tags, attack: m?.attack || [], confidence: m?.confidence, sensors: m?.sensors, networks: m?.networks, asOrg: m?.asOrg },
+      honeypot: { services: m?.services, tags: m?.tags, attack: m?.attack || [], confidence: m?.confidence, sensors: m?.sensors, networks: m?.networks, asn: m?.asn, asOrg: m?.asOrg },
     });
   }
   for (const t of Array.isArray(tweetfeed) ? tweetfeed : []) {
