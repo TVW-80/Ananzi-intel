@@ -66,3 +66,33 @@ test('each category gets a distinct glyph badge image, colour baked in', () => {
   assert.ok(decodeURIComponent(malware).includes('%23c04dd8') || decodeURIComponent(malware).includes('#c04dd8'));
   assert.equal(glyphBadgeImage('☣', '#c04dd8'), malware);
 });
+
+import { liveExposureGaps, EXPOSURE_VERDICT } from './attackMap.js';
+
+test('liveExposureGaps fuses live techniques with detection tiers, gaps first', () => {
+  // the harness's per-technique evidence index (as matrixStats().techniques returns)
+  const index = new Map([
+    ['T1110', { id: 'T1110', name: 'Brute Force', ev: 'T' }], // detected on real telemetry
+    ['T1190', { id: 'T1190', name: 'Exploit Public-Facing Application', ev: 'M' }], // MISSED
+    ['T1046', { id: 'T1046', name: 'Network Service Discovery', ev: 'C' }], // lab-only
+  ]);
+  // live attacker techniques by volume (body.trends.byTechnique shape)
+  const rows = liveExposureGaps([
+    { key: 'T1110', count: 120 }, // detected — should sink
+    { key: 'T1190', count: 40 }, // missed — should rise despite lower volume
+    { key: 'T1046', count: 10 }, // lab-only
+    { key: 'T1595', count: 8 }, // not in the index at all → no coverage
+  ], index);
+  // worst coverage first: the missed + the uncovered rank above lab-only and detected
+  assert.deepEqual(rows.map((r) => r.id), ['T1190', 'T1595', 'T1046', 'T1110']);
+  assert.equal(rows[0].ev, 'M');
+  assert.equal(rows[0].name, 'Exploit Public-Facing Application');
+  assert.equal(rows[1].ev, '-'); // unknown technique floors to no-coverage
+  assert.equal(rows[3].ev, 'T'); // the detected one is last
+  // two equally-bad gaps are then ordered by live volume
+  const tie = liveExposureGaps([{ key: 'A', count: 5 }, { key: 'B', count: 50 }], new Map());
+  assert.deepEqual(tie.map((r) => r.id), ['B', 'A']);
+  assert.equal(EXPOSURE_VERDICT.M.rank, 0);
+  assert.ok(EXPOSURE_VERDICT.T.rank > EXPOSURE_VERDICT.M.rank);
+  assert.deepEqual(liveExposureGaps(), []);
+});

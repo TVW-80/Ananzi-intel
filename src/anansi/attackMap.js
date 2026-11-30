@@ -31,7 +31,7 @@ import { createSitrep } from './sitrep.js';
 import { glyphBillboard } from './markerIcons.js';
 import { buildReplay } from '../data/replayModel.js';
 import { createCopilot, groundingContext } from './copilot.js';
-import { createCoverageLab } from './coverageLab.js';
+import { createCoverageLab, matrixStats, EVIDENCE_UI } from './coverageLab.js';
 import { openStreetView, googlePanoUrl } from './streetView.js';
 
 // Distinct glyph per category (monochrome symbols; coloured by the SVG badge).
@@ -189,6 +189,36 @@ function sparkline(perDay, label) {
   const cap = el('figcaption', 'attack-map-spark-cap', `${label} · peak ${fmt(peak)}, latest ${fmt(vals[n - 1])}`);
   fig.append(svg, cap);
   return fig;
+}
+
+// EXPOSURE GAPS — the fusion F.A.N.G.S can do because it owns both halves: the
+// honeypot feeds tag live attackers with ATT&CK techniques, and the detection
+// harness knows its own evidence tier per technique. Rank each live technique
+// worst-first, so the techniques attackers are using that your rules miss float
+// to the top. `rank`: lower = worse (a bigger gap). A value shown as text always
+// accompanies the color, so color is never the only cue.
+export const EXPOSURE_VERDICT = Object.freeze({
+  '-': { label: 'no coverage', color: '#ff2b2b', rank: 0 },
+  M: { label: 'MISSED', color: '#ff2b2b', rank: 0 },
+  E: { label: 'explained only', color: '#ff7a1f', rank: 1 },
+  C: { label: 'lab-verified', color: '#e8a81a', rank: 2 },
+  T: { label: 'detected', color: '#46cc3a', rank: 3 },
+});
+/**
+ * Join live attacker techniques with the harness's per-technique evidence tier.
+ * `byTechnique` is [{key:'T1190', count}] (from body.trends); `index` is the
+ * matrixStats techniques Map. Pure. @returns rows sorted gaps-first, then volume.
+ */
+export function liveExposureGaps(byTechnique = [], index = new Map()) {
+  const rows = [];
+  for (const t of byTechnique) {
+    if (!t || !t.key) continue;
+    const rec = index.get(t.key);
+    const ev = rec && EXPOSURE_VERDICT[rec.ev] ? rec.ev : '-';
+    rows.push({ id: t.key, name: rec?.name || '', count: Number(t.count) || 0, ev });
+  }
+  rows.sort((a, b) => EXPOSURE_VERDICT[a.ev].rank - EXPOSURE_VERDICT[b.ev].rank || b.count - a.count);
+  return rows;
 }
 
 // ── HUD (counter, sources, ports, FortiGuard ticker) ─────────────────────────
@@ -601,6 +631,25 @@ function createHud({ onReplay = null } = {}) {
         nodes.push(el('h5', 'attack-map-sub', 'TOP REPEAT OFFENDERS — sortable threat score'), ul);
       }
       sections.push(section('TRENDS — WHO KEEPS COMING BACK', nodes));
+    }
+    // EXPOSURE GAPS — fuse the live attacker techniques (body.trends.byTechnique)
+    // with the detection harness's own evidence tier per technique. The one view
+    // nobody else can easily copy, because the project owns both halves.
+    const liveTech = b.trends?.byTechnique || [];
+    if (liveTech.length) {
+      const rows = liveExposureGaps(liveTech, matrixStats().techniques);
+      const gaps = rows.filter((r) => EXPOSURE_VERDICT[r.ev].rank <= 1).length;
+      const nodes = [el('p', 'attack-map-tech', `${rows.length} ATT&CK technique${rows.length === 1 ? '' : 's'} under live honeypot attack · ${gaps} your detectors would miss`)];
+      const ul = el('ul', 'attack-map-leaderboard');
+      for (const r of rows) {
+        const v = EXPOSURE_VERDICT[r.ev];
+        ul.append(li(`${r.id}${r.name ? ` ${r.name}` : ''}`, v.label, {
+          color: v.color,
+          tip: `${fmt(r.count)} live honeypot attacker${r.count === 1 ? '' : 's'} using ${r.id}${r.name ? ` (${r.name})` : ''} · your detection harness: ${EVIDENCE_UI[r.ev].label}`,
+        }));
+      }
+      nodes.push(ul);
+      sections.push(section('EXPOSURE GAPS — live attacks vs your detectors', nodes));
     }
     sections.push(
       section('WHAT YOU’RE LOOKING AT (full key: LEGEND, bottom-right)', legend),
