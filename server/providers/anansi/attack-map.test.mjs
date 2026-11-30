@@ -194,7 +194,7 @@ test('the service builds arcs, ports, a rate and a ticker, and caches IP lookups
   assert.equal(body.rate.perMinute, 1.5); // (1440 + 720) / 1440
   assert.equal(body.alerts[0].title, 'Sample Outbreak & Exploit');
   assert.equal(body.target.name, 'Hampton Roads');
-  const lookups = () => calls.filter((u) => u.includes('/api/ip/')).length;
+  const lookups = () => calls.filter((u) => u.includes('isc.sans.edu/api/ip/')).length;
   assert.equal(lookups(), 2);
 
   await service.get(); // fresh snapshot: no upstream calls

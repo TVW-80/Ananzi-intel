@@ -39,6 +39,10 @@ export const URLS = Object.freeze({
   // CC BY 4.0 (credit "OffSeq Mirage" + link). The honeypot-telemetry dimension.
   mirage: 'https://feeds.offseq.com/mirage-feed/latest/attackers-7d.csv',
   mirageUrls: 'https://feeds.offseq.com/mirage-feed/latest/urls-7d.txt', // honeypot-captured payload/C2 URLs
+  // NadSec-Online: a public T-Pot honeypot network (Sydney) exposing a keyless
+  // REST API. top-threats is its highest-volume source IPs with its own 0–100
+  // threat score, hosting org, sensors hit and ports — honeypot-verified attackers.
+  nadsecThreats: 'https://api.nadsec.online/api/ip/top-threats?hours=24&limit=150',
   // TweetFeed: community IOCs curated by security researchers on X/Twitter, each
   // tagged with a named malware family or #phishing, with the reporter. Keyless JSON.
   tweetfeed: 'https://api.tweetfeed.live/v1/week/ip',
@@ -201,7 +205,7 @@ export function parseFeodoIps(payload) {
  * @returns {Array<{ip, sources: string[], country, port, malware}>}
  */
 export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
-  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '', mirage = [], tweetfeed = [] } = feeds;
+  const { cins = '', et = '', blocklistAll = '', feodo = [], digitalside = '', mirage = [], tweetfeed = [], nadsec = [] } = feeds;
   const byIp = new Map();
   const add = (ip, source, extra = {}) => {
     if (ipToInt(ip) === null) return;
@@ -226,6 +230,12 @@ export function buildAttackerIps(feeds = {}, { limit = 800 } = {}) {
   }
   for (const t of Array.isArray(tweetfeed) ? tweetfeed : []) {
     add(t?.ip, 'TweetFeed (community)', { community: { tag: t?.tag, user: t?.user } });
+  }
+  for (const n of Array.isArray(nadsec) ? nadsec : []) {
+    add(n?.ip, 'NadSec honeypot', {
+      country: n?.country, // already a 2-letter code at merge time
+      honeypot: { services: (n?.honeypots || []).join(', '), confidence: n?.score, ports: n?.ports, asOrg: n?.org },
+    });
   }
   for (const f of Array.isArray(feodo) ? feodo : []) {
     add(f?.ip, 'Feodo C2', { country: f?.country, port: f?.port, malware: f?.malware });
@@ -333,6 +343,29 @@ export function parseMirageUrls(text, { limit = 200 } = {}) {
     const host = (url.match(/^[a-z]+:\/\/([^/:]+)/i) || [])[1] || '';
     if (ipToInt(host) === null) continue; // IP-hosted only — no DNS needed
     out.push({ url, ip: host });
+  }
+  return out.slice(0, limit);
+}
+
+/**
+ * NadSec-Online /api/ip/top-threats → honeypot-verified attacker IPs. Pure.
+ * country is a full name here (converted to a code at merge time). @returns
+ * {{ip, countryName, org, score, honeypots:string[], ports:number[]}[]}
+ */
+export function parseNadsecThreats(payload, { limit = 150 } = {}) {
+  const list = Array.isArray(payload?.threats) ? payload.threats : [];
+  const out = [];
+  for (const t of list) {
+    const ip = str(t?.ip);
+    if (ipToInt(ip) === null) continue;
+    out.push({
+      ip,
+      countryName: str(t?.country),
+      org: str(t?.org),
+      score: Math.max(0, Math.min(100, Number(t?.threat_score_estimate) || 0)),
+      honeypots: Array.isArray(t?.honeypots) ? t.honeypots.map((h) => str(h)).filter(Boolean).slice(0, 8) : [],
+      ports: Array.isArray(t?.ports) ? t.ports.map((p) => Number(p)).filter((p) => Number.isInteger(p) && p > 0).slice(0, 10) : [],
+    });
   }
   return out.slice(0, limit);
 }

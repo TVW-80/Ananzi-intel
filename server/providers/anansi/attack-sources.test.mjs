@@ -111,7 +111,29 @@ test('Shodan count facets normalize to a total and top countries', () => {
   assert.ok(EXPOSURE_QUERIES.every((q) => q.id && q.query && q.plain && q.technical));
 });
 
-import { parseFeodoIps, buildAttackerIps, parseMirage, parseMirageUrls, normalizeTweetFeed, parsePhishunt, normalizeCfIntelIp } from './attack-sources.js';
+import { parseFeodoIps, buildAttackerIps, parseMirage, parseMirageUrls, normalizeTweetFeed, parsePhishunt, normalizeCfIntelIp, parseNadsecThreats } from './attack-sources.js';
+
+test('parseNadsecThreats normalizes honeypot top-threats and merges into attacker IPs', () => {
+  const rows = parseNadsecThreats({
+    generated: '2026-11-30T00:17:19Z', window_hours: 24, count: 2,
+    threats: [
+      { ip: '194.50.16.198', events: 598290, threat_score_estimate: 100, country: 'The Netherlands', org: 'Alsycon B.V.', honeypots: ['Suricata', 'Dionaea'], ports: [9100, 80, 443] },
+      { ip: 'not-an-ip', events: 5, threat_score_estimate: 50, country: 'X', org: '', honeypots: [], ports: [] },
+      { ip: '77.91.71.24', events: 4711, threat_score_estimate: 88, country: 'Russia', org: 'Alferov', honeypots: ['Cowrie'], ports: [22, -1, 0] },
+    ],
+  });
+  assert.equal(rows.length, 2); // the bad IP is dropped
+  assert.deepEqual(rows[0], { ip: '194.50.16.198', countryName: 'The Netherlands', org: 'Alsycon B.V.', score: 100, honeypots: ['Suricata', 'Dionaea'], ports: [9100, 80, 443] });
+  assert.deepEqual(rows[1].ports, [22]); // invalid ports filtered
+  assert.deepEqual(parseNadsecThreats(null), []);
+  // merges into the attacker-IP set with honeypot provenance (country pre-coded by caller)
+  const merged = buildAttackerIps({ nadsec: [{ ip: '77.91.71.24', country: 'RU', org: 'Alferov', score: 88, honeypots: ['Cowrie'], ports: [22] }] });
+  const rec = merged.find((m) => m.ip === '77.91.71.24');
+  assert.ok(rec.sources.includes('NadSec honeypot'));
+  assert.equal(rec.country, 'RU');
+  assert.equal(rec.honeypot.confidence, 88);
+  assert.equal(rec.honeypot.asOrg, 'Alferov');
+});
 
 test('normalizeCfIntelIp reads Cloudflare IP Intelligence threat categories + infra', () => {
   const out = normalizeCfIntelIp({

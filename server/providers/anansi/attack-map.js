@@ -65,6 +65,7 @@ import {
   classifyInfra,
   parseMirage,
   parseMirageUrls,
+  parseNadsecThreats,
   normalizeTweetFeed,
   parsePhishunt,
 } from './attack-sources.js';
@@ -154,6 +155,7 @@ const SOURCE_TTL = Object.freeze({
   digitalside: 3 * 60 * MIN,
   mirage: 6 * 60 * MIN, // honeypot feed rebuilt daily (24h delayed)
   mirageUrls: 6 * 60 * MIN, // honeypot payload/C2 URLs
+  nadsec: 15 * MIN, // NadSec honeypot top-threats, refreshed every ~5min upstream
   tweetfeed: 60 * MIN, // community IOCs, continuously updated
   et: 60 * MIN,
   blocklistAll: 60 * MIN,
@@ -1273,6 +1275,9 @@ export function createAttackMapService({
     digitalside: async () => await getText(URLS.digitalside),
     mirage: async () => parseMirage(await getText(URLS.mirage)),
     mirageUrls: async () => parseMirageUrls(await getText(URLS.mirageUrls)),
+    // NadSec honeypot: convert its full country names to codes here so the pure
+    // merge in buildAttackerIps stays code-based like the other feeds.
+    nadsec: async () => parseNadsecThreats(await getJson(URLS.nadsecThreats)).map((n) => ({ ...n, country: countryCodeFromName(n.countryName) })),
     tweetfeed: async () => normalizeTweetFeed(await getJson(URLS.tweetfeed)),
     phishunt: async () => parsePhishunt(await getJson(URLS.phishunt)),
     cins: async () => await getText(URLS.cins),
@@ -1427,6 +1432,7 @@ export function createAttackMapService({
       digitalside: val('digitalside') || '',
       mirage: val('mirage') || [],
       tweetfeed: val('tweetfeed') || [],
+      nadsec: val('nadsec') || [],
     });
     for (const a of attackerIps) {
       const n = ipsum.get(a.ip);
@@ -1587,6 +1593,7 @@ const FEED_LABELS = Object.freeze({
   digitalside: 'DigitalSide OSINT (malware-sample IPs)',
   mirage: 'OffSeq Mirage honeypot (verified attackers · CC BY 4.0)',
   mirageUrls: 'OffSeq Mirage honeypot (payload/C2 URLs)',
+  nadsec: 'NadSec-Online (T-Pot honeypot top threats · keyless)',
   tweetfeed: 'TweetFeed (community IOCs from X/Twitter researchers)',
   cins: 'CINS Army (attacker IPs)',
   et: 'Emerging Threats (compromised IPs)',
