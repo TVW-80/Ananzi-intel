@@ -32,6 +32,7 @@ import { glyphBillboard } from './markerIcons.js';
 import { buildReplay } from '../data/replayModel.js';
 import { createCopilot, groundingContext } from './copilot.js';
 import { createCoverageLab, matrixStats, EVIDENCE_UI } from './coverageLab.js';
+import { createTrendsBoard } from './trendsBoard.js';
 import { openStreetView, googlePanoUrl } from './streetView.js';
 
 // Distinct glyph per category (monochrome symbols; coloured by the SVG badge).
@@ -348,6 +349,10 @@ function createHud({ onReplay = null } = {}) {
   brief.type = 'button';
   brief.title = 'Open the briefing: every alert in plain English and technical terms, a map legend and source status';
   brief.setAttribute('aria-expanded', 'false');
+  const boardBtn = el('button', 'attack-map-brief-btn', 'BOARD');
+  boardBtn.type = 'button';
+  boardBtn.title = 'Open the TRENDS BOARD: a full-screen SOC view of attacker history — repeat offenders, worst networks, origins and live exposure gaps';
+  boardBtn.setAttribute('aria-expanded', 'false');
   const askBtn = el('button', 'attack-map-brief-btn', 'ASK');
   askBtn.type = 'button';
   askBtn.title = 'Ask the grounded analyst copilot about the current picture (optional — needs a model key or a local Ollama)';
@@ -356,7 +361,7 @@ function createHud({ onReplay = null } = {}) {
   fold.type = 'button';
   fold.title = 'Minimize';
   fold.setAttribute('aria-label', 'Minimize attack map panel');
-  head.append(el('span', 'attack-map-live', '● LIVE'), el('span', 'attack-map-title', 'F.A.N.G.S'), sitrepBtn, reconBtn, brief, askBtn, fold);
+  head.append(el('span', 'attack-map-live', '● LIVE'), el('span', 'attack-map-title', 'F.A.N.G.S'), sitrepBtn, reconBtn, brief, boardBtn, askBtn, fold);
   head.title = 'Drag to move · double-click to re-dock';
   const counter = el('div', 'attack-map-counter', '—');
   const basis = el('div', 'attack-map-basis', 'waiting for DShield…');
@@ -387,6 +392,20 @@ function createHud({ onReplay = null } = {}) {
   // ATT&CK COVERAGE LAB — the visual drill-down, opened from SITREP's coverage card.
   const lab = createCoverageLab(document, { onExplain: (focus) => explainFocus(focus) });
   document.body.append(lab.element);
+
+  // TRENDS BOARD — the full-screen SOC view of attacker history, fed by body.trends.
+  const board = createTrendsBoard(document, {
+    onClose: () => { boardBtn.setAttribute('aria-expanded', 'false'); boardBtn.classList.remove('active'); },
+  });
+  document.body.append(board.element);
+  for (const type of ['pointerdown', 'dblclick']) boardBtn.addEventListener(type, (e) => e.stopPropagation());
+  boardBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const next = !board.isOpen();
+    if (next) board.open(); else board.close();
+    boardBtn.setAttribute('aria-expanded', String(next));
+    boardBtn.classList.toggle('active', next);
+  });
   const sitrep = createSitrep(document, { onReplay, onExplain: (focus) => explainFocus(focus), onOpenLab: () => lab.open() });
   document.body.append(sitrep.element);
   for (const type of ['pointerdown', 'dblclick']) sitrepBtn.addEventListener(type, (e) => e.stopPropagation());
@@ -682,6 +701,8 @@ function createHud({ onReplay = null } = {}) {
       copilotPanel.remove();
       lab.close();
       lab.element.remove();
+      board.close();
+      board.element.remove();
       hud.remove();
     },
     /** Open the one-pane rolling dashboard (attacks + AI-security + cyber news). */
@@ -739,6 +760,7 @@ function createHud({ onReplay = null } = {}) {
       // whatever the alert count; ~20s/item reads comfortably without rushing.
       lane.style.setProperty('--ticker-seconds', `${Math.max(100, items.length * 20)}s`);
       renderBrief(body);
+      board.update(body);
     },
   };
 }
