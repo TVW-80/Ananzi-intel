@@ -70,6 +70,7 @@ import {
   parsePhishunt,
 } from './attack-sources.js';
 import { enrichHijacksWithRipe } from './ripestat.js';
+import { enrichTechniquesWithD3fend } from './d3fend.js';
 import { parseWatchConfig, crtShUrl, parseCrtShResults, extractLookalikes, mergeFindings, buildCertWatchAlerts } from './cert-transparency.js';
 import { createIpGeo } from './ip-geo.js';
 import { createHistoryStore } from './attacker-history.js';
@@ -752,6 +753,7 @@ export function createAttackMapService({
   const vtCache = new Map(); // ip -> { at, info } (VirusTotal reputation)
   const csCache = new Map(); // ip -> { at, info } (CrowdSec CTI reputation)
   const ripeCache = new Map(); // "rpki:asn:prefix" | "holder:asn" -> { at, value } (RIPEstat)
+  const d3fendCache = new Map(); // ATT&CK techId -> { at, value } (D3FEND countermeasures, week-TTL)
   const certStore = []; // accumulating CT lookalike findings, newest first
   let certTermIdx = 0; // which watched brand to query this refresh (rotates)
   const sources = new Map(); // id -> { at, ok, status, value, error }
@@ -1477,12 +1479,26 @@ export function createAttackMapService({
     const dailyReports = dsh.ips.reduce((sum, ip) => sum + ip.reports, 0);
 
     historyStore.save(); // persist this refresh's sightings (best-effort)
+
+    // Attacker trends, then enrich the most-active live techniques with MITRE
+    // D3FEND countermeasures — "you're seeing this technique; here's how to
+    // defend against it." Keyless, best-effort and week-cached; honest-degrades
+    // to no defenses when d3fend.mitre.org is unreachable (e.g. offline).
+    const trends = historyStore.trends();
+    const topTech = (trends.byTechnique || []).map((t) => t.key).slice(0, 10);
+    let d3fendStatus = 'ok';
+    if (topTech.length) {
+      const d3fendMap = await enrichTechniquesWithD3fend(topTech, { fetchImpl: request, cache: d3fendCache, now: clock });
+      if (d3fendMap.size) trends.defenses = Object.fromEntries(d3fendMap);
+      else d3fendStatus = 'degraded'; // attempted, nothing resolved (unreachable or unmapped)
+    }
+
     const body = {
       status: rows.length || pairs.length || malware.length ? 'ok' : 'error',
       updatedAt: new Date(clock()).toISOString(),
       target: TARGET,
       // Attacker trends over time (repeat offenders, per-day uniques, tallies).
-      trends: historyStore.trends(),
+      trends,
       sources: rows,
       pairs,
       malware,
@@ -1536,6 +1552,7 @@ export function createAttackMapService({
         { id: 'crowdsec', label: env('CROWDSEC_API_KEY') ? 'CrowdSec CTI (crowd IP reputation)' : 'CrowdSec CTI (add CROWDSEC_API_KEY)', status: csStatus, keyEnv: 'CROWDSEC_API_KEY' },
         { id: 'ipapi', label: 'ip-api.com (geolocation + infrastructure type, keyless)', status: ipApiStatus },
         { id: 'cfintel', label: env('CLOUDFLARE_ACCOUNT_ID') ? 'Cloudflare IP Intelligence (threat categories + infra)' : 'Cloudflare IP Intelligence (add CLOUDFLARE_ACCOUNT_ID + Intel:Read token)', status: cfIntelStatus, keyEnv: 'CLOUDFLARE_ACCOUNT_ID' },
+        { id: 'd3fend', label: 'MITRE D3FEND (recommended countermeasures, keyless)', status: d3fendStatus },
       ],
       errors,
     };

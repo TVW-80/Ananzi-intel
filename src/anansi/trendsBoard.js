@@ -228,13 +228,33 @@ export function createTrendsBoard(doc = document, { onClose = null } = {}) {
       const v = row.querySelector('.tb-bar-val');
       if (v && r) v.textContent = `${fmt(r.attackers)} · ${pressureBand(r.score).label}`;
     });
+    // D3FEND recommended countermeasures for the hottest exposed techniques —
+    // "you're seeing this; here's how to defend." Server-enriched (body.trends.
+    // defenses); renders nothing when d3fend was unreachable (honest degradation).
+    const defenses = (trends.defenses && typeof trends.defenses === 'object') ? trends.defenses : {};
+    const presWrap = el(doc, 'div');
+    presWrap.append(presBars);
+    const defendRows = pressure.filter((x) => Array.isArray(defenses[x.id]) && defenses[x.id].length).slice(0, 3);
+    if (defendRows.length) {
+      const d = el(doc, 'div', 'tb-defend');
+      d.append(el(doc, 'span', 'tb-defend-h', 'DEFEND // MITRE D3FEND countermeasures'));
+      for (const r of defendRows) {
+        const top = defenses[r.id][0];
+        const row = el(doc, 'div', 'tb-defend-row');
+        row.append(el(doc, 'b', null, r.id), document.createTextNode(' → '),
+          el(doc, 'span', 'tb-defend-cm', `${top.id} ${top.name}`));
+        row.title = defenses[r.id].map((c) => `${c.id} ${c.name} (${c.tactic || 'D3FEND'})`).join(' · ');
+        d.append(row);
+      }
+      presWrap.append(d);
+    }
 
     const grid = el(doc, 'div', 'tb-grid-panels');
     grid.append(
       panel('DAILY VOLUME', 'unique vs new hostiles', vol, true),
       panel('WORST NETWORKS', 'attacker IPs hosted', netBars),
       panel('ORIGINS', 'by country', geoBars),
-      panel('ADVERSARY PRESSURE', 'live volume × your coverage', presBars),
+      panel('ADVERSARY PRESSURE', 'live volume × your coverage', presWrap),
     );
 
     // group overlap — known ATT&CK groups whose techniques overlap the live mix.
