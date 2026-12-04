@@ -16,6 +16,7 @@
  * whole app. Degrades honestly: with no history yet, it shows an accruing state.
  */
 import { matrixStats, EVIDENCE_UI } from './coverageLab.js';
+import { adversaryPressure, pressureBand } from './adversaryPressure.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
@@ -211,17 +212,19 @@ export function createTrendsBoard(doc = document, { onClose = null } = {}) {
       label: `${x.key} · ${COUNTRY_NAME[x.key] || ''}`.trim(), value: x.count, max: geoMax, color: '#19e6ff',
     })));
 
-    // exposure
-    const expMax = Math.max(1, ...exposure.map((x) => x.count));
-    const expBars = bars(exposure.slice(0, 8).map((x) => barRow(doc, {
-      label: `${x.id}${x.name ? ` ${x.name}` : ''}`, value: x.count, max: expMax, color: BOARD_VERDICT[x.ev].color,
-      tip: `${fmt(x.count)} live attackers · ${EVIDENCE_UI[x.ev]?.label || BOARD_VERDICT[x.ev].label}`,
+    // adversary pressure — live attacker volume × your detection exposure, banded.
+    // The actionable upgrade of exposure gaps: a technique only runs hot when many
+    // attackers are using it AND you'd likely miss it.
+    const pressure = adversaryPressure(trends.byTechnique || [], matrixStats().techniques).slice(0, 8);
+    const presBars = bars(pressure.map((x) => barRow(doc, {
+      label: `${x.id}${x.name ? ` ${x.name}` : ''}`, value: x.score, max: 100, color: pressureBand(x.score).color,
+      tip: `${fmt(x.attackers)} live attacker${x.attackers === 1 ? '' : 's'} · ${EVIDENCE_UI[x.tier]?.label || 'no coverage'} · pressure ${x.score}/100`,
     })));
-    // overlay the verdict text on each exposure bar's value cell
-    expBars.querySelectorAll('.tb-bar').forEach((row, i) => {
-      const r = exposure[i];
+    // the value cell reads "N · BAND" (live attackers · pressure band), not the raw score
+    presBars.querySelectorAll('.tb-bar').forEach((row, i) => {
+      const r = pressure[i];
       const v = row.querySelector('.tb-bar-val');
-      if (v && r) v.textContent = `${fmt(r.count)} · ${BOARD_VERDICT[r.ev].label}`;
+      if (v && r) v.textContent = `${fmt(r.attackers)} · ${pressureBand(r.score).label}`;
     });
 
     const grid = el(doc, 'div', 'tb-grid-panels');
@@ -229,7 +232,7 @@ export function createTrendsBoard(doc = document, { onClose = null } = {}) {
       panel('DAILY VOLUME', 'unique vs new hostiles', vol, true),
       panel('WORST NETWORKS', 'attacker IPs hosted', netBars),
       panel('ORIGINS', 'by country', geoBars),
-      panel('EXPOSURE GAPS', 'live attacks vs detectors', expBars),
+      panel('ADVERSARY PRESSURE', 'live volume × your coverage', presBars),
     );
 
     // offenders table
