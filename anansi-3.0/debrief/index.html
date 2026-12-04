@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ANANZI 3.0 — F.A.N.G.S Debrief</title>
-<meta name="description" content="Ananzi 3.0 — Regional OSINT globe and F.A.N.G.S cyber attack map. Operation debrief.">
+<meta name="description" content="Ananzi 3.0 — Regional OSINT globe and F.A.N.G.S cyber attack map, now with a persistent attacker-history engine, a full-screen SOC Trends Board, and a live detection-gap monitor. Operation debrief.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -73,7 +73,7 @@
   .crosslink .ring { display: grid; place-items: center; font-family: var(--display); font-weight: 700; color: var(--gold-bright); font-size: 20px; }
   .crosslink:hover img, .crosslink:hover .ring { animation-duration: 2.2s; box-shadow: 0 0 20px rgba(212,175,55,0.6); }
   .crosslink::after {
-    content: "SPIDER SENSE"; position: absolute; top: 50%; right: 78px; transform: translateY(-50%);
+    content: "ANANZI 1.0"; position: absolute; top: 50%; right: 78px; transform: translateY(-50%);
     white-space: nowrap; font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: 0.14em;
     color: var(--gold-bright); background: var(--glass-dark); border: var(--glass-border);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
@@ -193,6 +193,14 @@
     border: 1px solid var(--line); border-radius: 10px; padding: 20px; font-size: 12px; color: var(--gold-bright); overflow-x: auto; line-height: 1.5;
   }
 
+  /* verdict chips — exposure gaps */
+  .vchips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 2px; }
+  .vchip { font-family: var(--display); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; border-radius: 6px; padding: 4px 10px; border: 1px solid currentColor; }
+  .vchip.miss { color: var(--red-bright); background: rgba(255,43,43,0.07); }
+  .vchip.explained { color: #ff7a1f; background: rgba(255,122,31,0.07); }
+  .vchip.lab { color: var(--gold-bright); background: rgba(212,175,55,0.07); }
+  .vchip.hit { color: #19e6ff; background: rgba(25,230,255,0.07); }
+
   .stamp {
     display: inline-block; border: 2px solid var(--red-bright); color: var(--red-bright);
     font-family: var(--display); font-weight: 700; font-size: 13px; letter-spacing: 0.1em;
@@ -203,6 +211,7 @@
   .credit-box { border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,0.025); padding: 18px 20px; font-size: 13.5px; color: #cfcbc4; }
   .credit-box + .credit-box { margin-top: 14px; }
   .credit-box b { color: var(--gold-bright); }
+  .credit-box.mine { border-left: 2px solid var(--red); }
 
   footer.doc {
     margin: 36px 0 0; padding: 18px 22px;
@@ -218,8 +227,8 @@
 </head>
 <body>
 
-<a class="crosslink" href="https://tvw-80.github.io/spider-sense/" target="_blank" rel="noopener" title="Spider Sense" aria-label="Go to Spider Sense">
-  <img src="../../images/spider-sense-logo.png" alt="Spider Sense logo" onerror="this.outerHTML='&lt;span class=&quot;ring&quot;&gt;◈&lt;/span&gt;'">
+<a class="crosslink" href="../../anansi/" title="Ananzi 1.0" aria-label="Back to the Ananzi 1.0 debrief">
+  <img src="logo.svg" alt="Ananzi logo" onerror="this.outerHTML='&lt;span class=&quot;ring&quot;&gt;1.0&lt;/span&gt;'">
 </a>
 
 <div class="classbar">TOP SECRET // SI-TK // NOFORN — F.A.N.G.S OPERATIONAL — AUTHORIZED PERSONNEL ONLY</div>
@@ -231,20 +240,22 @@
   <div class="doc-meta">
     <span>FILE: <b>OP-ANANZI-FANGS</b></span>
     <span>VERSION: <b>3.0</b></span>
+    <span>BUILD: <b>anansi-0.3.0</b></span>
     <span>CLASSIFICATION: <b>SI-TK // NOFORN</b></span>
     <span>STATUS: <b>ACTIVE</b></span>
   </div>
   <h1 class="title">OPERATION <span>ANANZI</span> <small>v3.0</small></h1>
-  <div class="subject-line"><b>SUBJECT:</b> Regional OSINT globe &amp; <b>F.A.N.G.S</b> — Fast Adversary Network Graphing Suite. Hampton Roads / Historic Triangle (757 / 804), eyes on the whole planet.</div>
+  <div class="subject-line"><b>SUBJECT:</b> Regional OSINT globe &amp; <b>F.A.N.G.S</b> — Fast Adversary Network Graphing Suite. Hampton Roads / Historic Triangle (757 / 804), eyes on the whole planet. This revision adds a persistent attacker-history engine, a full-screen SOC <b>Trends Board</b>, and a live <b>detection-gap monitor</b>.</div>
   <nav class="toc">
     <a href="#brief">01 · BRIEF</a>
     <a href="#fangs">02 · F.A.N.G.S</a>
     <a href="#sitrep">03 · SITREP</a>
     <a href="#recon">04 · RECON</a>
-    <a href="#frameworks">05 · FRAMEWORKS</a>
-    <a href="#sources">06 · SOURCES</a>
-    <a href="#doctrine">07 · DOCTRINE</a>
-    <a href="#credit">08 · CREDIT</a>
+    <a href="#trends">05 · TRENDS</a>
+    <a href="#frameworks">06 · FRAMEWORKS</a>
+    <a href="#sources">07 · SOURCES</a>
+    <a href="#doctrine">08 · DOCTRINE</a>
+    <a href="#credit">09 · CREDIT</a>
   </nav>
 </header>
 
@@ -260,6 +271,10 @@
   CesiumJS 3D globe over Hampton Roads — aircraft, ships, weather, local news and public cameras —
   and its cyber side is <strong>F.A.N.G.S</strong> (Fast Adversary Network Graphing Suite): a live
   "attack map" plus a dashboard that explains, in plain English, what's happening online right now.</p>
+  <p><strong>Ananzi is my own idea.</strong> The concept, the name, and the F.A.N.G.S cyber suite are
+  mine; the photorealistic globe underneath it is <strong>God's Eye View</strong> by Bilawal Sidhu,
+  which Ananzi is built on with full credit (see §09). The globe is the eye — Ananzi is what it's
+  hunting for.</p>
   <p>The whole thing runs on a <strong>Vite provider-plugin backend</strong> — every threat feed is
   proxied through its own keyless, cached <code>/api/*</code> endpoint, so the app starts with no API
   keys and each source fails on its own without taking the map down. The rule throughout is
@@ -269,15 +284,17 @@
   <table>
     <thead><tr><th>Asset</th><th>Function</th></tr></thead>
     <tbody>
-      <tr><td>Visualization platform</td><td>CesiumJS 3D globe (God's Eye View base, rebranded Ananzi)</td></tr>
+      <tr><td>Visualization platform</td><td>CesiumJS 3D globe — <b>God's Eye View</b> base (Bilawal Sidhu), extended as Ananzi</td></tr>
       <tr><td>Backend</td><td>Vite provider-plugin — one cached, keyless <code>/api/*</code> proxy per feed</td></tr>
       <tr><td>F.A.N.G.S attack map</td><td>Worldwide attack origins, DDoS &amp; BGP arcs, malware C2 and phishing markers</td></tr>
       <tr><td>SITREP</td><td>One pane of glass: ATT&amp;CK heat, patch priority, service status, password check, rolling cards</td></tr>
       <tr><td>RECON</td><td>Correlated incidents, kill-chain reconstruction, a scrubbable timeline that replays on the globe, link graph, case-file export</td></tr>
-      <tr><td>Enrichment</td><td>GreyNoise, Shodan InternetDB, VirusTotal, Have I Been Pwned (k-anonymity)</td></tr>
+      <tr><td><b>TRENDS</b> (new)</td><td>Persistent attacker history — repeat offenders, 0–100 threat score, worst-networks ASN leaderboard, a full-screen SOC <b>Trends Board</b></td></tr>
+      <tr><td><b>Exposure gaps</b> (new)</td><td>Live attacker techniques joined to the MITRE ATT&amp;CK detection harness — the techniques hitting you right now that your detectors would miss</td></tr>
+      <tr><td>Enrichment</td><td>ip-api geolocation, Cloudflare IP Intelligence, GreyNoise, Shodan InternetDB, VirusTotal, CrowdSec, Have I Been Pwned (k-anonymity)</td></tr>
       <tr><td>Frameworks</td><td>MITRE ATT&amp;CK · Diamond Model · Cyber Kill Chain · Pyramid of Pain · CySA+ confidence</td></tr>
-      <tr><td>Resilience</td><td>Per-source degradation, last-good retained, disk-cached, ~9,000 automated tests</td></tr>
-      <tr><td>Cover identity</td><td>757 gold/red/black theme, original spider-mark, TOP SECRET flavor (cosmetic)</td></tr>
+      <tr><td>Resilience</td><td>Per-source degradation, last-good retained, disk-cached, ~9,000 automated tests, enforced module boundaries</td></tr>
+      <tr><td>Cover identity</td><td>757 gold/red/black theme &amp; a Cyberpunk-2077-style SOC console mode, original spider-mark, TOP SECRET flavor (cosmetic)</td></tr>
     </tbody>
   </table>
 </section>
@@ -294,13 +311,13 @@
     <span class="tag">ENTRY 001 — ATTACK ORIGINS</span>
     <h3>Worldwide origins, shown where the attacker is</h3>
     <p>Big public blocklists (SANS ISC / DShield, AbuseIPDB, blocklist.de, CINS, Emerging Threats,
-    abuse.ch Feodo) are merged, de-duplicated, and each attacker address is geolocated — to a city
-    where a local MaxMind GeoLite2 database or the keyless ip-api.com can pin it, otherwise to its
-    country. Each origin draws as its <b>own glowing crosshair icon</b>, colored by the attack type
-    it sends most and sized by volume. These feeds name the attacker, not the victim, so there is
-    <b>no arc</b> funneling into Hampton Roads — drawing one would invent a target the data doesn't
-    contain. Click one and it runs through the Diamond Model, ATT&amp;CK, and the kill chain on the
-    spot.</p>
+    abuse.ch Feodo) are merged with keyless honeypot telemetry — <b>OffSeq Mirage</b> and
+    <b>NadSec-Online</b> — de-duplicated, and each attacker address is geolocated to a city where
+    ip-api or a local MaxMind database can pin it, otherwise to its country. Each origin draws as its
+    <b>own glowing crosshair icon</b>, colored by the attack type it sends most and sized by volume.
+    These feeds name the attacker, not the victim, so there is <b>no arc</b> funneling into Hampton
+    Roads — drawing one would invent a target the data doesn't contain. Click one and it runs through
+    the Diamond Model, ATT&amp;CK, and the kill chain on the spot.</p>
   </div>
   <figure class="figure">
     <img src="media/shot-attackers.png" alt="Reported attackers popup over Algeria with Diamond Model reconnaissance">
@@ -314,8 +331,8 @@
     <b>Cloudflare Radar DDoS</b> pairs (attacker country &rarr; victim country, pink dashed arcs)
     and <b>BGP hijacks &amp; leaks</b> (hijacker &rarr; victim, amber dotted arcs and rings). Those
     keep their moving "missile" heads; the origin icons do not. Malware command-and-control servers
-    (abuse.ch ThreatFox, C2IntelFeeds, SSLBL) and phishing hosts (OpenPhish) sit as their own
-    markers where they are hosted.</p>
+    (abuse.ch ThreatFox, OffSeq Mirage payload/C2 URLs, SSLBL) and phishing hosts (OpenPhish,
+    phishunt) sit as their own markers where they are hosted.</p>
   </div>
   <div class="figrow">
     <figure class="figure">
@@ -332,13 +349,13 @@
     <span class="tag">ENTRY 003 — CLICK-THROUGH</span>
     <h3>Two-voice popups and per-address enrichment</h3>
     <p>Every popup adds live lookups on that address: <b>GreyNoise</b> (mass scanner vs. targeted),
-    <b>Shodan InternetDB</b> (what's exposed on the attacker's own box), and <b>VirusTotal</b> (how
-    many vendors flag it; this one switches on with a free key). A heads-up display carries a running
-    counter, a color key, a rotating readout (top source countries, most-attacked ports, hit
-    industries, target countries, worldwide exposure) and a steady alert ticker from FortiGuard,
-    AlienVault OTX, CISA and others. The <b>BRIEF</b> button opens the full briefing — every alert
-    in plain English and technical terms, plus a map legend and a live list of which sources are
-    working.</p>
+    <b>Shodan InternetDB</b> (what's exposed on the attacker's own box), <b>Cloudflare IP
+    Intelligence</b> (a second-opinion threat verdict + infrastructure type), and <b>VirusTotal</b>
+    (how many vendors flag it). A heads-up display carries a running counter, a color key, a rotating
+    readout (top source countries, most-attacked ports, hit industries, target countries, worldwide
+    exposure) and a steady alert ticker from FortiGuard, AlienVault OTX, CISA and others. The
+    <b>BRIEF</b> button opens the full briefing; the new <b>BOARD</b> button opens the Trends Board
+    (§05).</p>
   </div>
   <figure class="figure">
     <img src="media/shot-brief.png" alt="BRIEF panel: the alert feed in plain English and technical terms beneath the live HUD">
@@ -360,8 +377,8 @@
     <li><b>ATT&amp;CK HEAT</b> — a live MITRE ATT&amp;CK technique heat map; the techniques showing
     up across everything F.A.N.G.S sees, hottest first, each linking to attack.mitre.org.</li>
     <li><b>PATCH PRIORITY</b> — a CySA+ patch queue banded P1 / P2 / P3, where <i>active
-    exploitation beats raw severity</i>: a CISA-KEV item outranks an unexploited CVSS 9.8, and every
-    point of the score traces to a named factor. Collapsible.</li>
+    exploitation beats raw severity</i>: a CISA-KEV or VulnCheck-KEV item outranks an unexploited
+    CVSS 9.8, and every point of the score traces to a named factor. Collapsible.</li>
     <li><b>SERVICE STATUS</b> — the honest Downdetector. It reads a dozen providers' own
     statuspage.io feeds (Cloudflare, GitHub, Fastly, Discord, Zoom, Reddit, and more) — authoritative
     up / degraded / down, not crowd complaints.</li>
@@ -422,8 +439,86 @@
   "+N off-map" rather than invented onto the map.</p>
 </section>
 
+<section id="trends">
+  <div class="sec-tag">05 // PATTERN-OF-LIFE</div>
+  <h2>TRENDS — who keeps coming back, and what you'd miss</h2>
+  <p>Where RECON reconstructs a single incident, TRENDS watches the adversary <em>over time</em>. It
+  is built on the project's first piece of persistent state — a file-backed <strong>attacker-history
+  store</strong> that remembers every attacker IP across refreshes, so the map can finally answer
+  <em>"has this one come back?"</em> instead of only showing the live moment.</p>
+  <ul class="debrief">
+    <li><b>Repeat offenders</b> — IPs seen across multiple days are flagged, with a persistence
+    read-out (how many days, over what span) so a returning actor stands out from one-off noise.</li>
+    <li><b>Threat score (0–100)</b> — one sortable number per address that formalizes the "at a
+    glance" read: multi-source corroboration, repeat-offender persistence, honeypot confidence,
+    technique breadth, and risky hosting infrastructure. A one-off single-source IP floors near zero;
+    a persistent, honeypot-verified, multi-source actor on bulletproof hosting approaches 100.</li>
+    <li><b>Worst-networks leaderboard</b> — the ASNs hosting the most distinct attacker IPs right
+    now, a concentration signal pulled from the ip-api and Mirage network data already on hand — a
+    network hosting many offenders is a likelier bad actor than one hosting a single loud IP.</li>
+    <li><b>Daily volume</b> — unique vs. new hostiles per day, so a spike in fresh infrastructure is
+    visible as it forms.</li>
+  </ul>
+
+  <div class="logentry">
+    <span class="tag">ENTRY 005 — THE BIG BOARD</span>
+    <h3>Trends Board — the full-screen SOC view</h3>
+    <p>A new <b>BOARD</b> button on the HUD opens the Trends Board: the roomy counterpart to the
+    briefing, a full-screen SOC big-board over the globe, fed live on every refresh. KPIs across the
+    top; a daily-volume chart; worst-networks, origins and exposure-gap leaderboards; and a sortable
+    repeat-offender table. It is drawn as hand-built SVG and DOM — no charting dependency — and
+    styled in a <b>Cyberpunk-2077-style SOC</b> palette: Samurai yellow, holo cyan and danger red on
+    cold near-black. Honest by design: until history accrues, the board shows an "accruing" state
+    rather than inventing data.</p>
+  </div>
+  <figure class="figure">
+    <img src="media/trends-board.jpg" alt="FANGS Trends Board — full-screen SOC big-board with KPIs, daily volume, worst networks, origins and exposure gaps">
+    <figcaption>The Trends Board — hostiles tracked, repeat offenders, new infrastructure and exposure gaps up top; daily volume, worst networks, origins by country, and the live exposure fusion below</figcaption>
+  </figure>
+  <p style="font-size:12px; color:var(--text-dim); letter-spacing:0.02em; margin:10px 0 0; border-left:2px solid var(--red); border-radius:0 8px 8px 0; background:rgba(200,30,30,0.05); padding:9px 12px;">
+    <b style="color:var(--red-bright);">NOTE —</b> this capture is <b style="color:var(--gold-bright);">representative sample data, not a live feed</b>. The Trends Board itself is the real, shipping module; it was captured in a fresh session with an empty attacker-history store, so placeholder values stand in. In the running app it fills from live telemetry as refreshes accrue. The exposure-gap verdicts shown <em>are</em> drawn from the real ATT&amp;CK coverage matrix.
+  </p>
+
+  <div class="logentry">
+    <span class="tag">ENTRY 006 — COVERAGE LAB</span>
+    <h3>Measuring your own detectors against real attacks</h3>
+    <p>Exposure gaps are only as honest as the detection numbers behind them, and those numbers are
+    not guessed — they are measured. The <b>ATT&amp;CK Coverage Lab</b> replays the detection harness
+    against real honeypot capture telemetry (the OTRF / EVTX-ATTACK-SAMPLES corpus) and scores every
+    technique on whether a real trace actually fired a rule. The headline reads <b>75.8% detection on
+    real attack traces</b> — 72 of 95 labeled captures, up 10.5 points from the as-shipped baseline —
+    with <b>25 of 32</b> labeled ATT&amp;CK techniques caught. The full v20.1 matrix colours each
+    technique by its strongest evidence: detected on a real trace, missed, lab-verified only,
+    explained, or no coverage. The rule is strict — <em>real traces outrank the lab</em>: a technique
+    the Atomic corpus catches but a real capture misses shows as <b>missed</b>, not detected. That
+    per-technique recall is exactly what the live exposure view joins against live attacker techniques
+    to flag the gaps on the map.</p>
+  </div>
+  <figure class="figure">
+    <img src="media/coverage-matrix.jpg" alt="ATT&amp;CK Coverage Lab matrix — every technique coloured by detection evidence on real attack traces">
+    <figcaption>The Coverage Lab matrix — 227 techniques across 15 ATT&amp;CK tactics, each coloured by strongest evidence (detected · missed · lab-verified · explained · none). 75.8% detection on real traces · 25/32 techniques caught</figcaption>
+  </figure>
+
+  <div class="logentry">
+    <span class="tag">ENTRY 007 — TUNING, SHOWN HONESTLY</span>
+    <h3>Which fix moved the needle — and the precision / recall trade</h3>
+    <p>The Lab's table view shows the work, not just the score. <b>Detection fixes, one at a time</b>
+    walks the ladder from the 65.3% as-shipped baseline up to 75.8% — Sigma-spec Sysmon EventID
+    mapping, service rules, classic PowerShell 400/600/800, MITRE revoked-ID normalization, Sigma
+    modifiers (cidr, windash) — each step's recall, alert precision, F1 and capture count laid out so
+    every gain traces to a named change. <b>Operating points by Sigma level</b> makes the trade-off
+    explicit: alerting from <i>informational</i> up catches the most (75.8% recall) but is noisy
+    (25.6% precision); holding to <i>medium</i> trades a little recall for a far cleaner feed (70.5%
+    recall, 61.2% precision, best F1). Nothing hides behind a single green number.</p>
+  </div>
+  <figure class="figure">
+    <img src="media/coverage-table.jpg" alt="Coverage Lab table view — detection-fix ladder and operating points by Sigma level">
+    <figcaption>The Lab's table view — the detection-fix ladder (65.3% → 75.8% recall, fix by fix) and operating points by Sigma level, where medium gives the best balance (F1 65.5%)</figcaption>
+  </figure>
+</section>
+
 <section id="frameworks">
-  <div class="sec-tag">05 // TRADECRAFT</div>
+  <div class="sec-tag">06 // TRADECRAFT</div>
   <h2>Intelligence frameworks</h2>
   <p>F.A.N.G.S maps every event onto the standard analyst frameworks — the same ones taught in
   CompTIA CySA+ — so the display reads like tradecraft, not just a feed. You can see them at work in
@@ -432,7 +527,7 @@
   <table>
     <thead><tr><th>Framework</th><th>What it answers</th><th>Where it shows</th></tr></thead>
     <tbody>
-      <tr><td>MITRE ATT&amp;CK</td><td>Which technique and tactic is this?</td><td>Heat map, technique chips, every event</td></tr>
+      <tr><td>MITRE ATT&amp;CK</td><td>Which technique and tactic is this?</td><td>Heat map, technique chips, Coverage Lab, exposure gaps</td></tr>
       <tr><td>Diamond Model</td><td>Adversary, capability, infrastructure, victim</td><td>Threat popover &amp; RECON link graph</td></tr>
       <tr><td>Cyber Kill Chain</td><td>How far did the intrusion get (7 phases)?</td><td>Threat worksheet &amp; each RECON incident</td></tr>
       <tr><td>Pyramid of Pain</td><td>How painful is this indicator for the adversary to change?</td><td>Threat worksheet, per event</td></tr>
@@ -442,7 +537,7 @@
 </section>
 
 <section id="sources">
-  <div class="sec-tag">06 // COLLECTION</div>
+  <div class="sec-tag">07 // COLLECTION</div>
   <h2>Data sources &amp; keys</h2>
   <p>Everything is public threat intelligence, mostly keyless. Keys are optional, handled through a
   POWER UP wizard, kept server-side in environment variables, and never committed — a key simply
@@ -450,83 +545,98 @@
   <table>
     <thead><tr><th>Group</th><th>Feeds</th><th>Key?</th></tr></thead>
     <tbody>
-      <tr><td>Attacker IPs &amp; arcs</td><td>DShield, CINS, Emerging Threats, blocklist.de, Feodo, Spamhaus DROP, Tor, AbuseIPDB, Cloudflare Radar (DDoS + BGP)</td><td>Keyless except AbuseIPDB, Cloudflare</td></tr>
-      <tr><td>Malware, C2 &amp; phishing</td><td>abuse.ch ThreatFox / MalwareBazaar / SSLBL, C2IntelFeeds, OpenPhish, URLhaus, Malpedia</td><td>Mostly keyless</td></tr>
-      <tr><td>Vulns &amp; advisories</td><td>CISA KEV, FIRST EPSS, GitHub PoC watch, FortiGuard, CISA ICS, Have I Been Pwned</td><td>Keyless</td></tr>
-      <tr><td>Per-IP enrichment</td><td>GreyNoise, Shodan InternetDB, VirusTotal, MaxMind GeoLite2 / ip-api.com</td><td>VirusTotal needs a free key</td></tr>
+      <tr><td>Attacker IPs &amp; arcs</td><td>DShield, CINS, Emerging Threats, blocklist.de, Feodo, DigitalSide, IPsum, Spamhaus DROP, Tor, AbuseIPDB, Cloudflare Radar (DDoS + BGP)</td><td>Keyless except AbuseIPDB, Cloudflare</td></tr>
+      <tr><td>Honeypot telemetry</td><td><b>OffSeq Mirage</b> (attackers + payload/C2 URLs), <b>NadSec-Online</b> (T-Pot top threats), EVTX-ATTACK-SAMPLES captures</td><td>Keyless</td></tr>
+      <tr><td>Malware, C2 &amp; phishing</td><td>abuse.ch ThreatFox / MalwareBazaar / SSLBL, C2IntelFeeds, OpenPhish, URLhaus, phishunt, TweetFeed, Malpedia</td><td>Mostly keyless</td></tr>
+      <tr><td>Ransomware &amp; vulns</td><td>ThreatCluster victims, CISA KEV, <b>VulnCheck KEV</b>, FIRST EPSS, GitHub PoC watch, FortiGuard, CISA ICS, Have I Been Pwned</td><td>VulnCheck needs a free key</td></tr>
+      <tr><td>Per-IP enrichment</td><td>ip-api.com, <b>Cloudflare IP Intelligence</b>, GreyNoise, Shodan InternetDB, VirusTotal, CrowdSec, MaxMind GeoLite2</td><td>VirusTotal / Cloudflare Intel need keys</td></tr>
       <tr><td>Cyber-news wire</td><td>17 sources — Hacker News, BleepingComputer, Krebs, The Record, CyberScoop, Dark Reading, subreddits, filtered mainstream</td><td>Keyless</td></tr>
     </tbody>
   </table>
   <p style="margin-top:14px; font-size:13px; color:var(--text-dim);">Reuters and Downdetector are
-  deliberately absent — neither offers a free public feed, and the project won't scrape.</p>
+  deliberately absent — neither offers a free public feed, and the project won't scrape. Sources that
+  forbid scraping (such as Shadowserver's public dashboard) are respected, not worked around.</p>
 </section>
 
 <section id="doctrine">
-  <div class="sec-tag">07 // DESIGN DOCTRINE</div>
+  <div class="sec-tag">08 // DESIGN DOCTRINE</div>
   <h2>Four rules that run through the build</h2>
   <ul class="debrief">
     <li><b>Honesty by construction.</b> The tool never fabricates precision. Replay is country-level,
-    not fake per-IP history; correlation is a labeled hypothesis; the timeline is "as reported." It
-    won't invent an EPSS score a feed didn't give, won't scrape sources that forbid it, and won't
-    impersonate. Where a signal can't be placed or timed, it's counted honestly rather than drawn.</li>
+    not fake per-IP history; correlation is a labeled hypothesis; the timeline is "as reported"; an IP
+    locates <i>infrastructure, not a person</i>; and the exposure verdict is the detection harness's
+    real recall, not a hardcoded badge. Where a signal can't be placed or timed, it's counted honestly
+    rather than drawn.</li>
     <li><b>Keyless-first.</b> It works out of the box with public data; keys are optional,
     server-side, and only ever add an ingredient.</li>
     <li><b>Graceful degradation.</b> Every source fails on its own — per-source error handling,
     last-good retained, disk-cached, stale served when needed. A missing key or an outage removes one
-    ingredient, never the map.</li>
+    ingredient, never the map. The attacker-history store degrades the same way: if it can't persist,
+    the map still runs.</li>
     <li><b>Built to last.</b> English-only data modules with an i18n allowlist, enforced package
     boundaries, a theme guard, and a large automated test suite (9,000+ tests) that every change runs
     green before it ships.</li>
   </ul>
 
   <h2 style="margin-top:26px;">System architecture</h2>
-  <pre class="schematic">BROWSER  ─ CesiumJS 3D globe ───────────────────────────────┐
+  <pre class="schematic">BROWSER  ─ CesiumJS 3D globe  (God's Eye View base) ────────┐
                                                             │
   OSINT layers   aircraft · ships · weather · news · CCTV   │
-  F.A.N.G.S      attack map · SITREP · RECON                │
+  F.A.N.G.S      attack map · SITREP · RECON · TRENDS BOARD  │
                                                             ▼
 VITE PROVIDER-PLUGIN BACKEND  (one cached /api/* proxy per feed)
   ├── attack origins   DShield · CINS · ET · blocklist.de · Feodo ─┐
+  ├── honeypots        OffSeq Mirage · NadSec · EVTX captures      │
   ├── arcs             Cloudflare Radar (DDoS + BGP)               │
   ├── malware / C2     abuse.ch · C2IntelFeeds · OpenPhish         ├─ geolocate + enrich
-  ├── vulns            CISA KEV · EPSS · PoC watch · FortiGuard     │   (GeoLite2 / ip-api,
-  ├── status           statuspage.io × 12                          │    GreyNoise, Shodan,
-  └── news             17 RSS/Atom sources                        ─┘    VirusTotal, HIBP)
+  ├── vulns            CISA KEV · VulnCheck · EPSS · PoC watch      │   (ip-api, Cloudflare
+  ├── status           statuspage.io × 12                          │    Intel, GreyNoise,
+  └── news             17 RSS/Atom sources                        ─┘    Shodan, VT, HIBP)
+                                                            │
+     attacker-history store ── repeat offenders · threat score · worst networks
+                                                            │
+     ATT&CK coverage lab ───── exposure gaps (live techniques × detection recall)
                                                             │
        honest degradation: last-good · disk cache · per-source status
                                                             ▼
-            SITREP boards + RECON incidents + two-voice popups</pre>
+      SITREP boards + RECON incidents + TRENDS board + two-voice popups</pre>
 </section>
 
 <section id="credit">
-  <div class="sec-tag">08 // SOURCE ATTRIBUTION</div>
+  <div class="sec-tag">09 // SOURCE ATTRIBUTION</div>
   <h2>Credit</h2>
+  <div class="credit-box mine">
+    <b>Ananzi is my idea.</b> The concept, the name, and the F.A.N.G.S cyber suite — the adversary
+    map, the threat feeds, the attacker-history engine, the detection-gap monitor, the SOC console —
+    are my own work and my design.
+  </div>
   <div class="credit-box">
-    Ananzi is built directly on top of <b>God's Eye View</b>
+    It is built directly on top of <b>God's Eye View</b>
     (<a href="https://github.com/bilawalsidhu/gods-eye-view" target="_blank" rel="noopener">github.com/bilawalsidhu/gods-eye-view</a>),
-    an open-source CesiumJS geospatial platform created by <b>Bilawal Sidhu</b>
-    (<a href="https://github.com/bilawalsidhu" target="_blank" rel="noopener">github.com/bilawalsidhu</a>).
-    The underlying 3D globe engine, layer architecture, and original concept are his. Ananzi 3.0
-    extends that base with the F.A.N.G.S cyber suite, a keyless provider-plugin backend, and a full
-    regional rebrand. Full credit for the foundation.
+    an open-source CesiumJS platform created by <b>Bilawal Sidhu</b>
+    (<a href="https://github.com/bilawalsidhu" target="_blank" rel="noopener">github.com/bilawalsidhu</a>),
+    MIT-licensed. The photorealistic 3D globe engine, the civilian-world layers
+    (aircraft / ships / satellites / earthquakes / public cameras), the voice agent, and the
+    provider/MCP architecture are <b>his</b> — that platform is not my idea, and Ananzi inherits it
+    with full credit, not a claim. God's Eye View is the eye; Ananzi is what it's hunting for.
   </div>
   <div class="credit-box">
     All threat intelligence is public and credited in-app and in <code>DATA_SOURCES.md</code> — SANS
-    ISC, abuse.ch, Cloudflare Radar, CISA, FIRST, Spamhaus, GreyNoise, Shodan, VirusTotal, Have I
-    Been Pwned and the cyber-news outlets listed above. F.A.N.G.S presents their data; it does not
-    claim it.
+    ISC, abuse.ch, Cloudflare Radar, CISA, VulnCheck, FIRST, OffSeq Mirage, NadSec-Online, GreyNoise,
+    Shodan, VirusTotal, Have I Been Pwned and the cyber-news outlets listed above. F.A.N.G.S presents
+    their data; it does not claim it.
   </div>
   <div class="credit-box">
     <b>On the use of AI.</b> Claude (Anthropic) was used as a pair-programming and research assistant
-    throughout — building the provider plugins, the attack-map renderer, the RECON models and the
-    test suite. Architecture decisions, testing, and every commit were driven by hand. Being upfront
-    about that split is more honest than presenting it as solo work.
+    throughout — building the provider plugins, the attack-map renderer, the RECON and TRENDS models
+    and the test suite. Architecture decisions, testing, and every commit were driven by hand. Being
+    upfront about that split is more honest than presenting it as solo work.
   </div>
   <div class="stamp" style="border-color:var(--gold-bright); color:var(--gold-bright); background:rgba(244,207,94,0.06);">F.A.N.G.S OPERATIONAL</div>
 </section>
 
 <footer class="doc">
-  <span>END OF FILE — OP-ANANZI-FANGS · v3.0</span>
+  <span>END OF FILE — OP-ANANZI-FANGS · v3.0 · build anansi-0.3.0</span>
   <a href="../">← OPENING</a>
   <a href="../../">← ENTRY POINT</a>
   <a href="../../anansi/">← v1.0 debrief</a>
