@@ -25,7 +25,7 @@
 
   * { box-sizing: border-box; }
 
-  /* spinning cross-link badge → Spider Sense */
+  /* spinning cross-link badge → other Ananzi version */
   .crosslink { position: fixed; top: 16px; right: 16px; z-index: 60; width: 66px; height: 66px; display: block; border-radius: 50%; }
   .crosslink img {
     width: 100%; height: 100%; display: block; border-radius: 50%;
@@ -35,7 +35,7 @@
   }
   .crosslink:hover img { animation-duration: 2.2s; box-shadow: 0 0 20px rgba(212,175,55,0.6); }
   .crosslink::after {
-    content: "SPIDER SENSE"; position: absolute; top: 50%; right: 78px; transform: translateY(-50%);
+    content: "ANANZI 3.0"; position: absolute; top: 50%; right: 78px; transform: translateY(-50%);
     white-space: nowrap; font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: 0.14em;
     color: var(--gold-bright); background: #0d0d0d; border: 1px solid var(--line);
     padding: 5px 10px; opacity: 0; pointer-events: none; transition: opacity 0.15s;
@@ -279,8 +279,8 @@
 </head>
 <body>
 
-<a class="crosslink" href="https://tvw-80.github.io/spider-sense/" target="_blank" rel="noopener" title="Spider Sense" aria-label="Go to Spider Sense">
-  <img src="../images/spider-sense-logo.png" alt="Spider Sense logo">
+<a class="crosslink" href="../anansi-3.0/" title="Ananzi 3.0" aria-label="Go to the Ananzi 3.0 debrief">
+  <img src="logo.svg" alt="Ananzi logo" onerror="this.outerHTML='&lt;span class=&quot;ring&quot;&gt;3.0&lt;/span&gt;'">
 </a>
 
 <div class="classbar">TOP SECRET // SI-TK // NOFORN — AUTHORIZED PERSONNEL ONLY</div>
@@ -321,7 +321,7 @@
     <tr><td>Local News Intel</td><td>n8n → Google News RSS, XML-parsed, geocoded by keyword match</td></tr>
     <tr><td>Hampton Roads 757 Panel</td><td>Persistent right-rail feed (redesigned from a map layer)</td></tr>
     <tr><td>AI Security Intel (Module 2)</td><td>AI Security Intelligence Dashboard — exploited AI/ML CVEs, research, models, policy</td></tr>
-    <tr><td>Cover Identity</td><td>Custom UI theme, wordmark, original spider-mark logo</td></tr>
+    <tr><td>Cover Identity</td><td>Custom UI theme, wordmark, original Ananzi mark logo</td></tr>
   </table>
 </section>
 
@@ -448,7 +448,7 @@
     <p>Full rebrand of the base platform — UI, page title, config/branding strings (AI prompts,
     User-Agent headers, console messages). Project docs and the original repo/YouTube links stayed
     untouched, since those point to the real public source and deserve credit as-is. Logo replaced
-    everywhere — favicon, title bar, loading screen — with an original red spider-mark SVG. Full
+    everywhere — favicon, title bar, loading screen — with an original red Ananzi mark SVG. Full
     color pass: black/near-black backgrounds, gold text (<code>#d4af37</code> primary,
     <code>#a8842a</code> dimmer for secondary/hint text — checked both against WCAG contrast, 9.4:1
     and 5.6:1), red (<code>#c81e1e</code>) for buttons, borders, and active states.</p>
