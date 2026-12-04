@@ -17,6 +17,8 @@
  */
 import { matrixStats, EVIDENCE_UI } from './coverageLab.js';
 import { adversaryPressure, pressureBand } from './adversaryPressure.js';
+import { liveGroupOverlap, groupOverlapLabel } from './trendsActors.js';
+import { RECON_DISCLAIMER } from '../data/incidentCorrelation.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
@@ -235,11 +237,34 @@ export function createTrendsBoard(doc = document, { onClose = null } = {}) {
       panel('ADVERSARY PRESSURE', 'live volume × your coverage', presBars),
     );
 
+    // group overlap — known ATT&CK groups whose techniques overlap the live mix.
+    // A LEAD, never attribution: the conservative matcher (actorsForTechniques)
+    // reused unchanged, each row labelled "N of M techniques", RECON_DISCLAIMER
+    // shown beneath. Only rendered when the live set is distinct enough to match.
+    const overlap = liveGroupOverlap(trends.byTechnique || []);
+    const ovMax = Math.max(1, ...overlap.map((x) => x.liveVolume));
+    const ovBars = bars(overlap.map((x) => barRow(doc, {
+      label: `${x.name}${x.country ? ` · ${x.country}` : ''}`,
+      value: x.liveVolume, max: ovMax, color: '#b07cff',
+      tip: `${groupOverlapLabel(x)}${x.sponsor ? ` · ${x.sponsor}` : ''} · matched ${(x.matched || []).join(', ')}`,
+    })));
+    // value cell reads the overlap fraction (how many live TTPs this group shares), not raw volume
+    ovBars.querySelectorAll('.tb-bar').forEach((row, i) => {
+      const r = overlap[i];
+      const v = row.querySelector('.tb-bar-val');
+      if (v && r) v.textContent = `${r.overlap}/${r.of} TTPs`;
+    });
+    const ovWrap = el(doc, 'div');
+    ovWrap.append(ovBars, el(doc, 'p', 'recon-disclaimer', RECON_DISCLAIMER));
+
     // offenders table
     const offenders = (trends.repeatOffenders || []).slice(0, 12);
     const table = buildOffenderTable(doc, offenders);
 
-    body.replaceChildren(kpis, grid, panel('TOP REPEAT OFFENDERS', 'sortable · click a column', table));
+    const sections = [kpis, grid];
+    if (overlap.length) sections.push(panel('GROUP OVERLAP', 'live techniques ↔ known actors · a lead, not attribution', ovWrap));
+    sections.push(panel('TOP REPEAT OFFENDERS', 'sortable · click a column', table));
+    body.replaceChildren(...sections);
   }
 
   function buildOffenderTable(doc2, rows) {
