@@ -6,6 +6,7 @@ import { loadGroundHeights, joinGroundHeights } from './groundHeights.js';
 import { cameraRegion, normalizeSourceItem } from './normalize.js';
 import { loadLithuaniaSources } from './lithuania.js';
 import { loadTaiwanSources } from './taiwan.js';
+import { loadWindyWebcams } from './windy.js';
 import { travelIqPacks, worldPacks } from './worldPacks.js';
 import {
   loadAustinSourcesFromOpenData,
@@ -48,6 +49,9 @@ const envOptIn = (name) => String(process.env[name] || '').trim() === '1';
  * terms are unconfirmed.
  */
 const LIVE_PACKS = [
+  // Global public webcams — the observation-network layer's worldwide tier.
+  // Key-gated (keyless-first): absent unless a free WINDY_API_KEY is set.
+  { name: 'windy', enabled: () => Boolean(process.env.WINDY_API_KEY), load: loadWindyWebcams },
   { name: 'austin', enabled: () => true, load: loadAustinSourcesFromOpenData },
   {
     name: 'caltrans',
