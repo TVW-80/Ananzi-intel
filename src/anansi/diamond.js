@@ -5,16 +5,20 @@
  * intrusion event as four linked features: an ADVERSARY uses a CAPABILITY over
  * some INFRASTRUCTURE against a VICTIM. FANGS turns each clicked threat point
  * into that diamond — the apparent origin, the MITRE ATT&CK capability, the
- * attacking infrastructure, and you (Hampton Roads) as the victim — so an event
- * reads like an analyst's worksheet, not just a dot on a globe.
+ * attacking infrastructure, and the sensor that actually detected it as the
+ * VICTIM vertex (the thing on the receiving end), not a generic "you" — so an
+ * event reads like an analyst's worksheet, not just a dot on a globe.
  *
  * buildDiamond is pure (unit-tested in diamond.test.mjs); renderDiamond draws
  * the classic four-vertex figure with the connecting edges.
  */
 import { ttpFor } from '../data/attackTtp.js';
 import { KILL_CHAIN, killChainPhase, pyramidLevel, confidenceOf } from '../data/analystFrames.js';
+import { DEFAULT_SENSOR } from '../data/knowledgeGraph.js';
 
-export const HOME_VICTIM = 'Hampton Roads, VA';
+// The VICTIM vertex names the sensor on the receiving end (honest about what is
+// doing the detecting). Shared with the knowledge/recon graphs so all features agree.
+export { DEFAULT_SENSOR };
 
 const IP_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/;
 const ASN_RE = /\bAS\s?\d{2,6}\b/i;
@@ -36,7 +40,7 @@ function pickInfrastructure(point) {
  * Build the Diamond for a clicked threat point.
  * @returns {{adversary, capability, technique, techniqueUrl, infrastructure, victim}}
  */
-export function buildDiamond(layer, point, { home = HOME_VICTIM } = {}) {
+export function buildDiamond(layer, point, { sensor = DEFAULT_SENSOR } = {}) {
   const p = point || {};
   const hints = `${p.title || ''} ${p.place || ''} ${(p.items || []).map((i) => `${i.text || ''} ${i.tech || ''}`).join(' ')}`;
   const ttp = ttpFor(layer?.id, hints);
@@ -46,7 +50,7 @@ export function buildDiamond(layer, point, { home = HOME_VICTIM } = {}) {
     technique: ttp.technique,
     techniqueUrl: ttp.url,
     infrastructure: pickInfrastructure(p),
-    victim: home,
+    victim: sensor,
   };
 }
 

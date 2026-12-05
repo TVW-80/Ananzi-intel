@@ -296,7 +296,7 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
 
     const caption = el(doc, 'p', 'recon-graph-caption', focused
       ? 'Focused: this node and its direct links are highlighted, the rest dimmed. Click it again or the background to clear. SOLID = observed, DASHED = assessed lead, RED RING = a technique your detection would miss.'
-      : 'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof. A RED RING marks a technique your detection would miss. Click any node to focus it and see what it reaches.');
+      : 'How this incident connects: the sensor that picked it up sits at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof. A RED RING marks a technique your detection would miss. Click any node to focus it and see what it reaches.');
 
     const s = svg(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, class: 'recon-graph-svg' });
     s.addEventListener('click', () => { if (focused) setGraphFocus(focused); }); // background clears focus
@@ -318,7 +318,7 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
     const showLabels = g.nodes.length <= 22; // beyond this, labels turn into a hairball — legend + hover carry it
     const shorten = (txt, n = 16) => (txt.length > n ? `${txt.slice(0, n - 1)}…` : txt);
     for (const n of g.nodes) {
-      const r = n.kind === 'victim' ? 6 : 3 + Math.min(4, n.weight);
+      const r = n.kind === 'sensor' ? 6 : 3 + Math.min(4, n.weight);
       const assessed = n.state !== EVIDENCE_STATE.OBSERVED; // assessed nodes (e.g. actors) render fainter + dashed
       const nodeLit = isLit(n.id);
       const dim = nodeLit ? 1 : 0.15;
@@ -347,7 +347,7 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
           x: n.x + (right ? r + 3 : -(r + 3)), y: n.y + 2.5,
           'text-anchor': right ? 'start' : 'end', class: 'recon-graph-label', opacity: dim,
         });
-        label.textContent = n.kind === 'victim' ? 'You' : shorten(String(n.label));
+        label.textContent = shorten(String(n.label));
         s.append(label);
       }
     }

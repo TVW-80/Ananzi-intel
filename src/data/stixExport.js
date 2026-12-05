@@ -40,7 +40,7 @@ const NODE_MAP = {
   actor: (n) => ({ type: 'intrusion-set', name: n.label }),
   cve: (n) => ({ type: 'vulnerability', name: n.label, external_references: [{ source_name: 'cve', external_id: n.label }] }),
   asn: (n) => ({ type: 'infrastructure', name: n.label, infrastructure_types: ['hosting-malware'] }),
-  victim: (n) => ({ type: 'identity', name: n.label, identity_class: 'organization' }),
+  sensor: (n) => ({ type: 'identity', name: n.label, identity_class: 'system' }),
 };
 
 // KG edge rel → STIX relationship_type (fallback 'related-to').

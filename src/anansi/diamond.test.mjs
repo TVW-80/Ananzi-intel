@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDiamond, HOME_VICTIM } from './diamond.js';
+import { buildDiamond, DEFAULT_SENSOR } from './diamond.js';
 
 const layer = (id) => ({ id, name: 'X', icon: '☣', color: '#f4cf5e', source: 'test' });
 
@@ -11,7 +11,7 @@ test('buildDiamond fills all four vertices with the event + ATT&CK capability', 
     items: [{ text: 'Emotet', tech: 'Host 185.220.101.5 · AS12345' }],
   });
   assert.equal(d.adversary, 'Russia');
-  assert.equal(d.victim, HOME_VICTIM);
+  assert.equal(d.victim, DEFAULT_SENSOR); // the sensor on the receiving end, not "you"
   assert.match(d.capability, /Command-and-control/i);
   assert.equal(d.technique.id, 'T1071');
   assert.equal(d.techniqueUrl, 'https://attack.mitre.org/techniques/T1071/');
@@ -36,6 +36,6 @@ test('buildDiamond never throws on a bare or empty point', () => {
   assert.doesNotThrow(() => buildDiamond(layer('cyber-attack-map'), {}));
   const d = buildDiamond(layer('cyber-attack-map'), {});
   assert.equal(d.adversary, 'Unattributed');
-  assert.equal(d.victim, HOME_VICTIM);
+  assert.equal(d.victim, DEFAULT_SENSOR);
   assert.ok(d.technique.id);
 });

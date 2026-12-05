@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildKnowledgeGraph, layoutKnowledgeGraph, neighbors, blindSpotPaths, EVIDENCE_STATE, HOME_VICTIM,
+  buildKnowledgeGraph, layoutKnowledgeGraph, neighbors, blindSpotPaths, EVIDENCE_STATE,
 } from './knowledgeGraph.js';
 
 const coverage = new Map([
@@ -17,7 +17,11 @@ const events = [
 test('buildKnowledgeGraph makes canonical nodes with provenance and coverage tiers', () => {
   const g = buildKnowledgeGraph({ events, coverage });
   const byId = new Map(g.nodes.map((n) => [n.id, n]));
-  assert.ok(byId.has(`victim:${HOME_VICTIM}`));
+  // the actual sensors that picked the attack up sit at the centre (not "you")
+  assert.ok(byId.has('sensor:Honeypot'));
+  assert.ok(byId.has('sensor:DShield'));
+  const obsBy = g.edges.find((e) => e.to === 'sensor:Honeypot' && e.rel === 'observed-by');
+  assert.ok(obsBy, 'the attack is observed-by its sensor');
   assert.ok(byId.has('ip:203.0.113.9'));
   assert.ok(byId.has('domain:evil.example'));
   assert.ok(byId.has('cert:sha:abc'));
@@ -67,19 +71,29 @@ test('blindSpotPaths: from a malware family, missed techniques surface first wit
   assert.deepEqual(blindSpotPaths(g, 'nonexistent'), []);
 });
 
-test('layoutKnowledgeGraph places the victim at centre and resolves edge endpoints', () => {
-  const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events, coverage }), { width: 360, height: 240 });
-  const victim = g.nodes.find((n) => n.kind === 'victim');
-  assert.equal(victim.x, 180);
-  assert.equal(victim.y, 120);
+test('layoutKnowledgeGraph puts a lone sensor dead-centre and resolves edge endpoints', () => {
+  const g = layoutKnowledgeGraph(
+    buildKnowledgeGraph({ events: [{ ip: '1.1.1.1', technique: { id: 'T1190' }, source: 'honeypot' }], coverage }),
+    { width: 360, height: 240 },
+  );
+  const sensor = g.nodes.find((n) => n.kind === 'sensor');
+  assert.equal(sensor.x, 180);
+  assert.equal(sensor.y, 120);
   assert.ok(g.nodes.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y)));
   assert.ok(g.edges.every((e) => e.a && e.b && e.state)); // endpoints resolved, provenance preserved
 });
 
-test('buildKnowledgeGraph degrades to just the victim with no inputs', () => {
+test('layoutKnowledgeGraph spreads multiple sensors onto a small inner ring', () => {
+  const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events, coverage }), { width: 360, height: 240 });
+  const sensors = g.nodes.filter((n) => n.kind === 'sensor');
+  assert.ok(sensors.length >= 2);
+  // not all stacked on the exact centre point
+  assert.ok(sensors.some((s) => s.x !== 180 || s.y !== 120));
+});
+
+test('buildKnowledgeGraph degrades to an empty graph with no inputs', () => {
   const g = buildKnowledgeGraph();
-  assert.equal(g.nodes.length, 1);
-  assert.equal(g.nodes[0].kind, 'victim');
+  assert.equal(g.nodes.length, 0); // sensors come from events; none → nothing
   assert.deepEqual(g.edges, []);
   assert.deepEqual(g.stats, { observed: 0, assessed: 0, forecast: 0 });
 });

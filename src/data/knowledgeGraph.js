@@ -22,21 +22,34 @@
 const str = (v) => (v == null ? '' : String(v).trim());
 const parentTech = (id) => String(id).split('.')[0].toUpperCase();
 
-export const HOME_VICTIM = 'Hampton Roads';
+// Default label for the sensor at the centre when an event names no source.
+export const DEFAULT_SENSOR = 'Local honeypot';
 
 /** Edge/node provenance states. */
 export const EVIDENCE_STATE = Object.freeze({ OBSERVED: 'observed', ASSESSED: 'assessed', FORECAST: 'forecast' });
 
 /** Canonical node kinds (ring order, inner → outer) + display colour/label. */
-export const KG_KINDS = Object.freeze(['victim', 'actor', 'campaign', 'technique', 'malware', 'cve', 'domain', 'cert', 'ip', 'asn']);
+export const KG_KINDS = Object.freeze(['sensor', 'actor', 'campaign', 'technique', 'malware', 'cve', 'domain', 'cert', 'ip', 'asn']);
 export const KG_COLOR = Object.freeze({
-  victim: '#8fd46b', actor: '#ff2b2b', campaign: '#b07cff', technique: '#f4cf5e',
+  sensor: '#8fd46b', actor: '#ff2b2b', campaign: '#b07cff', technique: '#f4cf5e',
   malware: '#c061dd', cve: '#ff8a1f', domain: '#19e6ff', cert: '#7fc2ff', ip: '#3fd0ff', asn: '#5aa9e6',
 });
 export const KG_LABEL = Object.freeze({
-  victim: 'Target (you)', actor: 'Threat actor', campaign: 'Campaign', technique: 'ATT&CK technique',
+  sensor: 'Sensor', actor: 'Threat actor', campaign: 'Campaign', technique: 'ATT&CK technique',
   malware: 'Malware', cve: 'Vulnerability (CVE)', domain: 'Domain', cert: 'Certificate', ip: 'IP address', asn: 'Network (ASN)',
 });
+
+// Readable names for the sensor/feed that observed an event — the thing actually
+// picking the attack up, in place of a generic "you".
+const SENSOR_LABELS = {
+  honeypot: 'Honeypot', dshield: 'DShield', isc: 'DShield/ISC', mirage: 'Mirage',
+  otx: 'OTX', threatfox: 'ThreatFox', urlhaus: 'URLhaus', greynoise: 'GreyNoise', abuseipdb: 'AbuseIPDB',
+};
+export function sensorLabel(source) {
+  const raw = String(source == null ? '' : source).trim();
+  if (!raw || raw.toLowerCase() === 'feed') return DEFAULT_SENSOR;
+  return SENSOR_LABELS[raw.toLowerCase()] || raw.replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 /**
  * Build the knowledge graph from the data FANGS already has. Every input is
@@ -46,12 +59,11 @@ export const KG_LABEL = Object.freeze({
  * @param {Map<string,{ev:string,name?:string}>} inputs.coverage matrixStats().techniques — tags technique nodes with your detection tier
  * @param {(ids:string[])=>Array} inputs.actorsFor matcher (actorsForTechniques) for ASSESSED actor overlap on the live technique set
  * @param {{key:string,count:number}[]} inputs.byTechnique live technique volumes (for actor overlap + node weight)
- * @param {string} inputs.home victim label
  * @param {number} inputs.maxNodes cap
  * @returns {{nodes:Array, edges:Array, stats:{observed:number,assessed:number,forecast:number}}}
  */
 export function buildKnowledgeGraph({
-  events = [], coverage = new Map(), actorsFor = null, byTechnique = [], home = HOME_VICTIM, maxNodes = 120,
+  events = [], coverage = new Map(), actorsFor = null, byTechnique = [], maxNodes = 120,
 } = {}) {
   const nodes = new Map();
   const edges = [];
@@ -77,8 +89,6 @@ export function buildKnowledgeGraph({
     edges.push({ from, to, rel, state, source, confidence, reason });
   };
 
-  const victim = node('victim', home);
-
   for (const e of events || []) {
     if (!e) continue;
     const ip = node('ip', str(e.ip));
@@ -101,7 +111,12 @@ export function buildKnowledgeGraph({
     if (domain && cert) edge(domain, cert, { rel: 'presented-cert', state: EVIDENCE_STATE.OBSERVED, source });
     if (malware) edge(malware, ip || technique, { rel: 'delivered-by', state: EVIDENCE_STATE.OBSERVED, source });
     if (cve && technique) edge(cve, technique, { rel: 'exploited-via', state: EVIDENCE_STATE.OBSERVED, source });
-    if (technique) edge(technique, victim, { rel: 'targets', state: EVIDENCE_STATE.OBSERVED, source });
+    // The sensor that actually picked this up sits at the centre (replacing a
+    // generic "you") — the attack is observed-by that sensor.
+    if (technique || ip) {
+      const sensor = node('sensor', sensorLabel(e.source));
+      edge(technique || ip, sensor, { rel: 'observed-by', state: EVIDENCE_STATE.OBSERVED, source });
+    }
 
     // ASSESSED edge — actor whose known techniques include this one. A LEAD.
     if (technique && str(e.adversary) && e.adversary !== 'Unknown') {
@@ -129,11 +144,11 @@ export function buildKnowledgeGraph({
     }
   }
 
-  // Cap: keep the victim + highest-weight nodes, then prune dangling edges.
+  // Cap: keep the sensors + highest-weight nodes, then prune dangling edges.
   let list = [...nodes.values()].sort((a, b) => b.weight - a.weight);
   if (list.length > maxNodes) {
     const keep = new Set(list.slice(0, maxNodes).map((n) => n.id));
-    if (victim) keep.add(victim);
+    for (const n of nodes.values()) if (n.kind === 'sensor') keep.add(n.id); // never drop a sensor
     list = list.filter((n) => keep.has(n.id));
   }
   const kept = new Set(list.map((n) => n.id));
@@ -144,8 +159,8 @@ export function buildKnowledgeGraph({
 }
 
 /**
- * Deterministic radial layout: each node kind sits on its own ring (victim at
- * the centre), spaced evenly, so the graph renders the same every time and is
+ * Deterministic radial layout: each node kind sits on its own ring (the sensors
+ * at the centre), spaced evenly, so the graph renders the same every time and is
  * unit-testable. Mirrors reconGraph.layoutGraph but over the KG kind set.
  * @returns {{nodes:Array<{...,x,y}>, edges:Array<{...,a,b}>}}
  */
@@ -161,8 +176,13 @@ export function layoutKnowledgeGraph(graph, { width = 360, height = 240 } = {}) 
   const placed = (graph.nodes || []).map((n) => {
     const peers = byKind.get(n.kind);
     const ki = KG_KINDS.indexOf(n.kind);
-    const ringR = ki >= 0 ? rings[ki] : rings[rings.length - 1];
-    if (ringR === 0) return { ...n, x: cx, y: cy };
+    let ringR = ki >= 0 ? rings[ki] : rings[rings.length - 1];
+    // A single centre node sits dead-centre; multiple sensors spread on a small
+    // inner ring so they don't stack on one point.
+    if (ringR === 0) {
+      if (peers.length <= 1) return { ...n, x: cx, y: cy };
+      ringR = 22;
+    }
     const k = peers.indexOf(n);
     // Offset each kind's ring start so sparse graphs spread into a web.
     const spread = (ki * 2 * Math.PI) / KG_KINDS.length;
