@@ -3,6 +3,23 @@ import { t } from '../i18n/index.js';
 export function _initCctvPanel() {
   if (!this._cctvPanel) return;
 
+  // Searchable camera list: a filter box above the (now location-grouped) camera
+  // select, so a given camera is easy to find in a large global list.
+  if (this._cctvSelect && !this._cctvSearch) {
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.id = 'cctv-camera-search';
+    search.className = 'cctv-search';
+    search.placeholder = t('Search cameras');
+    search.setAttribute('aria-label', t('Search cameras'));
+    search.autocomplete = 'off';
+    this._cctvSearch = search;
+    this._cctvSelect.parentNode?.insertBefore(search, this._cctvSelect);
+    this.listen(search, 'input', () => {
+      if (this._renderCctvState) this._renderCctvState(this._cctvState);
+    });
+  }
+
   this.listen(this._cctvEnableBtn, 'click', async () => {
     this._actionGeneration++;
     await this.actions.toggleEnabled();

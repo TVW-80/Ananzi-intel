@@ -1307,9 +1307,11 @@ test('CCTV null-active coverage, auto-hop, cycling, and panel targets stay hones
       /_renderCctvState\(state\) \{[\s\S]*?\n\}\n/,
     );
     assert.ok(renderer, '_renderCctvState is missing');
+    // No valid active selection (no activeId, or it's filtered out of the
+    // searchable/grouped list) → clear the select.
     assert.match(
       renderer[0],
-      /else if \(!activeId\)[\s\S]*?selectedIndex = -1/,
+      /else \{[\s\S]*?selectedIndex = -1/,
     );
     assert.match(
       renderer[0],

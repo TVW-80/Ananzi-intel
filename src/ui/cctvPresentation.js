@@ -59,18 +59,45 @@ export function _renderCctvState(state) {
   }
 
   if (this._cctvSelect) {
-    const shouldRebuild =
-      this._cctvSelect.options.length !== cameras.length ||
-      cameras.some(
-        (cam, idx) => this._cctvSelect.options[idx]?.value !== cam.id,
-      );
-    if (shouldRebuild) {
+    // Filter by the search box (name / location / provider), group by location,
+    // and tag the webcams that come from Windy.
+    const term = (this._cctvSearch?.value || '').trim().toLowerCase();
+    const filtered = term
+      ? cameras.filter((c) => `${c.name || ''} ${c.city || ''} ${c.provider || ''}`.toLowerCase().includes(term))
+      : cameras;
+    const isWindy = (c) => c.sourceKind === 'windy-webcams' || c.provider === 'Windy Webcams';
+    // Rebuild only when the visible set changes (camera set or search term).
+    const key = `${term}|${filtered.map((c) => c.id).join(',')}`;
+    if (this._cctvSelectKey !== key) {
+      this._cctvSelectKey = key;
       this._cctvSelect.innerHTML = '';
-      for (const camera of cameras) {
-        const option = document.createElement('option');
-        option.value = camera.id;
-        option.textContent = `${camera.city} · ${camera.name}`;
-        this._cctvSelect.appendChild(option);
+      if (!filtered.length) {
+        const none = document.createElement('option');
+        none.disabled = true;
+        none.value = '';
+        none.textContent = `— ${term ? `no cameras match “${term}”` : 'no cameras'} —`;
+        this._cctvSelect.appendChild(none);
+      } else {
+        // Group by location (city), alphabetically; each group shows its count.
+        const byLocation = new Map();
+        for (const c of filtered) {
+          const loc = c.city || c.provider || '—';
+          if (!byLocation.has(loc)) byLocation.set(loc, []);
+          byLocation.get(loc).push(c);
+        }
+        const locations = [...byLocation.keys()].sort((a, b) => a.localeCompare(b));
+        for (const loc of locations) {
+          const group = byLocation.get(loc);
+          const og = document.createElement('optgroup');
+          og.label = `${loc} (${group.length})`;
+          for (const camera of group) {
+            const option = document.createElement('option');
+            option.value = camera.id;
+            option.textContent = `${camera.name}${isWindy(camera) ? ' · Windy' : ''}`;
+            og.appendChild(option);
+          }
+          this._cctvSelect.appendChild(og);
+        }
       }
     }
     this._cctvSelect.disabled = !enabled || cameras.length === 0;
@@ -78,9 +105,9 @@ export function _renderCctvState(state) {
       activeId &&
       Array.from(this._cctvSelect.options).some((opt) => opt.value === activeId)
     ) {
-      this._cctvSelect.value = activeId;
-    } else if (!activeId) {
-      this._cctvSelect.selectedIndex = -1;
+      this._cctvSelect.value = activeId; // active camera is in the filtered view
+    } else {
+      this._cctvSelect.selectedIndex = -1; // no active id, or it's filtered out
     }
   }
 

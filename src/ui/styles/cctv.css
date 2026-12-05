@@ -151,6 +151,23 @@ html:not([lang='en']) .cctv-controls .scene-btn {
   white-space: nowrap;
 }
 
+/* Search box above the camera list — filter a large global list by name,
+   location or provider. */
+.cctv-search {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 5px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-primary, #e8e2d4);
+  background: rgba(10, 9, 8, 0.6);
+  border: 1px solid rgba(200, 30, 30, 0.35);
+  border-radius: 3px;
+}
+.cctv-search::placeholder { color: var(--text-secondary, #9a927f); opacity: 0.8; }
+.cctv-search:focus { outline: none; border-color: var(--accent, #c81e1e); background: rgba(10, 9, 8, 0.8); }
+
 #cctv-enable-btn.active,
 #cctv-coverage-btn.active,
 #cctv-auto-hop-btn.active,
