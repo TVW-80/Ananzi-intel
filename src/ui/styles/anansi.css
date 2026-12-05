@@ -842,7 +842,7 @@ body.console-mode #command-dock.angular-panel {
 .threat-popover-plain,
 .threat-popover-tech { margin: 2px 0 0 10px; font-size: 10px; line-height: 1.4; }
 .threat-popover-plain { color: var(--text-primary); }
-.threat-popover-plain::before { content: 'PLAIN · '; color: #f4cf5e; font-size: 8.5px; letter-spacing: 0.12em; }
+.threat-popover-plain::before { content: 'SIMPLIFIED · '; color: #f4cf5e; font-size: 8.5px; letter-spacing: 0.12em; }
 .threat-popover-tech { color: var(--text-secondary); }
 .threat-popover-tech::before { content: 'TECH · '; color: #ff8a1f; font-size: 8.5px; letter-spacing: 0.12em; }
 .threat-popover-meta { margin: 2px 0 8px; color: var(--text-secondary); }
@@ -1039,7 +1039,7 @@ body.console-mode #command-dock.angular-panel {
 .attack-map-brief-title a:hover { text-decoration: underline; }
 .attack-map-plain,
 .attack-map-tech { margin: 3px 0 0; font-size: 10px; line-height: 1.4; }
-.attack-map-plain::before { content: 'PLAIN · '; color: #f4cf5e; font-size: 8.5px; letter-spacing: 0.12em; }
+.attack-map-plain::before { content: 'SIMPLIFIED · '; color: #f4cf5e; font-size: 8.5px; letter-spacing: 0.12em; }
 .attack-map-plain { color: var(--text-primary); }
 .attack-map-tech::before { content: 'TECH · '; color: #ff8a1f; font-size: 8.5px; letter-spacing: 0.12em; }
 .attack-map-tech { color: var(--text-secondary); font-family: var(--font-mono); }
@@ -1791,39 +1791,6 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 }
 .svc-status-empty { font-size: 10px; color: var(--text-secondary); }
 
-/* FANGS Pwned Passwords checker (keyless k-anonymity; password never sent). */
-.pwned-check { padding: 8px 12px; border-bottom: 1px solid rgba(212, 175, 55, 0.2); }
-.pwned-head { display: flex; align-items: baseline; gap: 6px; }
-.pwned-headL { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.pwned-toggle {
-  flex: none; background: none; border: none; cursor: pointer; padding: 0 2px;
-  color: #f4cf5e; font-size: 9px; line-height: 1; font-family: var(--font-mono);
-  transition: transform 0.15s ease;
-}
-.pwned-toggle:hover { color: var(--text-primary); }
-.pwned-check.collapsed .pwned-toggle { transform: rotate(-90deg); }
-.pwned-check.collapsed .pwned-body { display: none; }
-.pwned-title { font-size: 9px; letter-spacing: 0.12em; color: #f4cf5e; }
-.pwned-body { margin-top: 6px; }
-.pwned-form { display: flex; gap: 6px; }
-.pwned-input {
-  flex: 1; min-width: 0; background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(212, 175, 55, 0.4);
-  color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; padding: 4px 6px; border-radius: 2px;
-}
-.pwned-input:focus { outline: none; border-color: rgba(212, 175, 55, 0.8); }
-.pwned-btn {
-  flex: none; background: rgba(212, 175, 55, 0.15); border: 1px solid rgba(212, 175, 55, 0.5);
-  color: #f4cf5e; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.08em;
-  padding: 4px 10px; border-radius: 2px; cursor: pointer;
-}
-.pwned-btn:hover { background: rgba(212, 175, 55, 0.28); }
-.pwned-btn:disabled { opacity: 0.5; cursor: default; }
-.pwned-result { margin: 6px 0 0; font-size: 11px; line-height: 1.35; }
-.pwned-result.pwned-bad { color: #ff5a5a; }
-.pwned-result.pwned-good { color: #8fd46b; }
-.pwned-result.pwned-neutral { color: var(--text-secondary); }
-.pwned-note { margin: 4px 0 0; font-size: 9px; color: var(--text-secondary); line-height: 1.3; }
-
 /* FANGS RECON — event reconstruction (correlation / replay / graph). */
 .recon { padding: 8px 12px; border-bottom: 1px solid rgba(212, 175, 55, 0.2); }
 .recon-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -1988,6 +1955,20 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 }
 .recon-panel-body::-webkit-scrollbar { width: 8px; }
 .recon-panel-body::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.45); border-radius: 4px; }
+
+/* FANGS COVERAGE — measured ATT&CK detection, its own panel (reuses recon-panel chrome). */
+.coverage-panel {
+  position: fixed; z-index: 332; top: 82px; left: 50%; transform: translateX(-50%);
+  width: min(420px, calc(100vw - 32px)); height: min(74vh, 720px);
+  display: flex; flex-direction: column;
+  background: rgba(10, 9, 8, 0.95); border: 1px solid rgba(212, 175, 55, 0.6);
+  box-shadow: 0 0 26px rgba(212, 175, 55, 0.2), inset 0 0 40px rgba(0, 0, 0, 0.6);
+  font-family: var(--font-mono); color: var(--text-primary); backdrop-filter: blur(12px);
+}
+.coverage-panel[hidden] { display: none; }
+/* Standalone render: drop the card border and the inner height cap — the panel itself scrolls. */
+.atk-cov-standalone { padding: 10px 12px; border-bottom: 0; }
+.atk-cov-standalone .atk-cov-body { max-height: none; overflow: visible; padding-right: 0; }
 
 /* FANGS analyst copilot (ASK) — grounded chat panel. */
 .copilot-panel {

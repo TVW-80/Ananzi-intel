@@ -12,8 +12,6 @@
 import { createAttackHeatmap } from './attackHeatmap.js';
 import { createVulnScorecard } from './vulnScorecard.js';
 import { createServiceBoard } from './serviceStatus.js';
-import { createCoverageBoard } from './coverageBoard.js';
-import { createPwnedCheck } from './pwnedCheck.js';
 import { createReconBoard } from './reconBoard.js';
 
 const AI_SEC_ENDPOINT = '/api/ai-sec-intel';
@@ -172,7 +170,7 @@ function card(doc, e) {
  * The rolling dashboard. `fetchImpl` is injectable for tests; the DOM pieces
  * are created lazily on first mount.
  */
-export function createSitrep(doc = document, { fetchImpl = (...a) => globalThis.fetch(...a), onReplay = null, onExplain = null, onOpenLab = null } = {}) {
+export function createSitrep(doc = document, { fetchImpl = (...a) => globalThis.fetch(...a), onReplay = null, onExplain = null } = {}) {
   const panel = el(doc, 'aside', 'sitrep');
   panel.id = 'attack-sitrep';
   panel.hidden = true;
@@ -185,10 +183,8 @@ export function createSitrep(doc = document, { fetchImpl = (...a) => globalThis.
   close.setAttribute('aria-label', 'Close SITREP');
   head.append(title, close);
   const heat = createAttackHeatmap(doc); // live ATT&CK heat map at the top
-  const coverage = createCoverageBoard(doc, undefined, { onExplain, onOpenLab }); // measured ATT&CK coverage → opens the lab
   const vulnScore = createVulnScorecard(doc); // CySA+ patch-priority queue
   const serviceBoard = createServiceBoard(doc); // "is it down right now" board
-  const pwnedCheck = createPwnedCheck(doc); // keyless k-anonymity password check
   const recon = createReconBoard(doc, { onReplay, standalone: true, onExplain }); // its own RECON panel
   const roll = el(doc, 'div', 'sitrep-roll');
   const track = el(doc, 'div', 'sitrep-track');
@@ -196,7 +192,7 @@ export function createSitrep(doc = document, { fetchImpl = (...a) => globalThis.
   const empty = el(doc, 'p', 'sitrep-empty', 'Waiting for the first intel to roll in…');
   // RECON lives in its own panel (mounted by the HUD via api.reconElement); the
   // SITREP pane keeps the compact boards.
-  panel.append(head, heat.element, coverage.element, vulnScore.element, serviceBoard.element, pwnedCheck.element, roll, empty);
+  panel.append(head, heat.element, vulnScore.element, serviceBoard.element, roll, empty);
 
   let attackBody = null;
   let aiSnapshot = null;

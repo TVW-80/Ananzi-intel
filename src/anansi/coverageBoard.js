@@ -70,18 +70,25 @@ function el(doc, tag, cls, text) {
 }
 
 /** The ATT&CK coverage board: { element, update() }. update is a no-op (static, generated snapshot). */
-export function createCoverageBoard(doc = document, snapshot = COVERAGE_SNAPSHOT, { onExplain = null, onOpenLab = null } = {}) {
-  const wrap = el(doc, 'section', 'atk-cov collapsed');
+export function createCoverageBoard(doc = document, snapshot = COVERAGE_SNAPSHOT, { onExplain = null, onOpenLab = null, standalone = false } = {}) {
+  // `standalone`: rendered as its own COVERAGE feature panel — no collapse/dropdown
+  // chrome, always expanded. Otherwise the compact collapsible card.
+  const wrap = el(doc, 'section', standalone ? 'atk-cov atk-cov-standalone' : 'atk-cov collapsed');
   wrap.setAttribute('aria-label', 'ATT&CK detection coverage');
-  const head = el(doc, 'div', 'atk-cov-head');
-  const headL = el(doc, 'div', 'atk-cov-headL');
-  const toggle = el(doc, 'button', 'atk-cov-toggle', '▾');
-  toggle.type = 'button';
-  const title = el(doc, 'span', 'atk-cov-title', '◆ ATT&CK COVERAGE · measured');
   const tm = snapshot.telemetry || {};
-  const tally = el(doc, 'span', 'atk-cov-tally', tm.captureRecall != null ? `${pct1(tm.captureRecall)} on real traces` : '');
-  headL.append(toggle, title);
-  head.append(headL, tally);
+  let head = null;
+  let toggle = null;
+  let title = null;
+  if (!standalone) {
+    head = el(doc, 'div', 'atk-cov-head');
+    const headL = el(doc, 'div', 'atk-cov-headL');
+    toggle = el(doc, 'button', 'atk-cov-toggle', '▾');
+    toggle.type = 'button';
+    title = el(doc, 'span', 'atk-cov-title', '◆ ATT&CK COVERAGE · measured');
+    const tally = el(doc, 'span', 'atk-cov-tally', tm.captureRecall != null ? `${pct1(tm.captureRecall)} on real traces` : '');
+    headL.append(toggle, title);
+    head.append(headL, tally);
+  }
 
   const body = el(doc, 'div', 'atk-cov-body');
   const sc = snapshot.scorecard;
@@ -160,23 +167,25 @@ export function createCoverageBoard(doc = document, snapshot = COVERAGE_SNAPSHOT
     body.append(drift);
   }
   body.append(el(doc, 'div', 'atk-cov-src', `measured on real honeypot traces · scored against ${snapshot.source}`));
-  wrap.append(head, body);
+  if (head) wrap.append(head, body); else wrap.append(body);
 
-  // Collapse, remembered per viewer (best-effort; never throws).
-  const STORE_KEY = 'ananzi.fangs.attackCoverage.collapsed';
-  let collapsed = true;
-  try { const v = globalThis.localStorage?.getItem(STORE_KEY); if (v != null) collapsed = v === '1'; } catch { /* private mode */ }
-  const apply = () => {
-    wrap.classList.toggle('collapsed', collapsed);
-    toggle.textContent = collapsed ? '▸' : '▾';
-    toggle.setAttribute('aria-expanded', String(!collapsed));
-    toggle.title = collapsed ? 'Expand coverage' : 'Collapse coverage';
-  };
-  const set = (n) => { collapsed = n; try { globalThis.localStorage?.setItem(STORE_KEY, n ? '1' : '0'); } catch { /* ignore */ } apply(); };
-  toggle.addEventListener('click', () => set(!collapsed));
-  title.style.cursor = 'pointer';
-  title.addEventListener('click', () => set(!collapsed));
-  apply();
+  // Collapse chrome only for the compact card; the standalone panel is always open.
+  if (!standalone) {
+    const STORE_KEY = 'ananzi.fangs.attackCoverage.collapsed';
+    let collapsed = true;
+    try { const v = globalThis.localStorage?.getItem(STORE_KEY); if (v != null) collapsed = v === '1'; } catch { /* private mode */ }
+    const apply = () => {
+      wrap.classList.toggle('collapsed', collapsed);
+      toggle.textContent = collapsed ? '▸' : '▾';
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      toggle.title = collapsed ? 'Expand coverage' : 'Collapse coverage';
+    };
+    const set = (n) => { collapsed = n; try { globalThis.localStorage?.setItem(STORE_KEY, n ? '1' : '0'); } catch { /* ignore */ } apply(); };
+    toggle.addEventListener('click', () => set(!collapsed));
+    title.style.cursor = 'pointer';
+    title.addEventListener('click', () => set(!collapsed));
+    apply();
+  }
 
   return { element: wrap, update() { /* static generated snapshot — nothing to refresh */ } };
 }

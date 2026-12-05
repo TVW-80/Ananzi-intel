@@ -244,7 +244,7 @@ export const KEY_SETUP_KEYS = Object.freeze([
     id: 'anthropic',
     title: 'ANTHROPIC', // i18n-ignore: provider product name
     unlocks: msg(
-      'The F.A.N.G.S ASK copilot and every “explain ▸” button: plain-English answers grounded in the live attack + coverage data. Optional; billing-enabled API key.',
+      'The F.A.N.G.S ASK copilot and every “explain ▸” button: simplified answers grounded in the live attack + coverage data. Optional; billing-enabled API key.',
     ),
     getUrl: 'https://console.anthropic.com/settings/keys',
     envVars: Object.freeze(['ANTHROPIC_API_KEY']),

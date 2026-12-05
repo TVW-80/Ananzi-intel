@@ -28,6 +28,7 @@ import { governorRequestRender, holdContinuousRender, releaseContinuousRender } 
 import { POINT_LIFT_M, attachThreatClick, detachThreatClick, forgetThreatPoint, registerThreatPoint } from './threatLayers.js';
 import { COLORS, renderLegend } from './legend.js';
 import { createSitrep } from './sitrep.js';
+import { createCoverageBoard } from './coverageBoard.js';
 import { glyphBillboard } from './markerIcons.js';
 import { buildReplay } from '../data/replayModel.js';
 import { createCopilot, groundingContext } from './copilot.js';
@@ -347,6 +348,10 @@ function createHud({ onReplay = null } = {}) {
   reconBtn.type = 'button';
   reconBtn.title = 'Open RECON: correlated incidents, kill chains, a scrubbable timeline that replays on the globe, a link graph and case-file export';
   reconBtn.setAttribute('aria-expanded', 'false');
+  const covBtn = el('button', 'attack-map-brief-btn', 'COVERAGE');
+  covBtn.type = 'button';
+  covBtn.title = 'Open COVERAGE: F.A.N.G.S’s measured ATT&CK detection coverage, at a glance';
+  covBtn.setAttribute('aria-expanded', 'false');
   const brief = el('button', 'attack-map-brief-btn', 'BRIEF');
   brief.type = 'button';
   brief.title = 'Open the briefing: every alert simplified and in technical terms, a map legend and source status';
@@ -363,7 +368,7 @@ function createHud({ onReplay = null } = {}) {
   fold.type = 'button';
   fold.title = 'Minimize';
   fold.setAttribute('aria-label', 'Minimize attack map panel');
-  head.append(el('span', 'attack-map-live', '● LIVE'), el('span', 'attack-map-title', 'F.A.N.G.S'), sitrepBtn, reconBtn, brief, boardBtn, askBtn, fold);
+  head.append(el('span', 'attack-map-live', '● LIVE'), el('span', 'attack-map-title', 'F.A.N.G.S'), sitrepBtn, reconBtn, covBtn, brief, boardBtn, askBtn, fold);
   head.title = 'Drag to move · double-click to re-dock';
   const counter = el('div', 'attack-map-counter', '—');
   const basis = el('div', 'attack-map-basis', 'waiting for DShield…');
@@ -408,7 +413,7 @@ function createHud({ onReplay = null } = {}) {
     boardBtn.setAttribute('aria-expanded', String(next));
     boardBtn.classList.toggle('active', next);
   });
-  const sitrep = createSitrep(document, { onReplay, onExplain: (focus) => explainFocus(focus), onOpenLab: () => lab.open() });
+  const sitrep = createSitrep(document, { onReplay, onExplain: (focus) => explainFocus(focus) });
   document.body.append(sitrep.element);
   for (const type of ['pointerdown', 'dblclick']) sitrepBtn.addEventListener(type, (e) => e.stopPropagation());
   sitrepBtn.addEventListener('click', (event) => {
@@ -418,6 +423,35 @@ function createHud({ onReplay = null } = {}) {
     sitrepBtn.setAttribute('aria-expanded', String(next));
     sitrepBtn.classList.toggle('active', next);
   });
+
+  // COVERAGE — measured ATT&CK detection coverage, now its own panel (was a
+  // collapsible SITREP card). Standalone render: clean, always-open, no dropdown.
+  const coverage = createCoverageBoard(document, undefined, {
+    standalone: true,
+    onExplain: (focus) => explainFocus(focus),
+    onOpenLab: () => lab.open(),
+  });
+  const coveragePanel = el('aside', 'coverage-panel');
+  coveragePanel.hidden = true;
+  coveragePanel.setAttribute('role', 'dialog');
+  coveragePanel.setAttribute('aria-label', 'ATT&CK detection coverage');
+  const coverageHead = el('div', 'recon-panel-head');
+  const coverageClose = el('button', 'recon-panel-close', '×');
+  coverageClose.type = 'button';
+  coverageClose.setAttribute('aria-label', 'Close COVERAGE');
+  coverageHead.append(el('span', null, 'COVERAGE · ATT&CK detection'), coverageClose);
+  const coverageBody = el('div', 'recon-panel-body');
+  coverageBody.append(coverage.element);
+  coveragePanel.append(coverageHead, coverageBody);
+  document.body.append(coveragePanel);
+  const setCoverage = (next) => {
+    coveragePanel.hidden = !next;
+    covBtn.setAttribute('aria-expanded', String(next));
+    covBtn.classList.toggle('active', next);
+  };
+  for (const type of ['pointerdown', 'dblclick']) covBtn.addEventListener(type, (e) => e.stopPropagation());
+  covBtn.addEventListener('click', (event) => { event.stopPropagation(); setCoverage(coveragePanel.hidden); });
+  coverageClose.addEventListener('click', () => setCoverage(false));
 
   // RECON — its own panel (its content is tall), fed by the SITREP pipeline.
   const reconPanel = el('aside', 'recon-panel');
