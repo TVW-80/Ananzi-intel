@@ -15,7 +15,10 @@
  */
 import { correlateIncidents, collectReconEvents, toEvent, RECON_DISCLAIMER } from '../data/incidentCorrelation.js';
 import { buildTimeline, visibleAsOf, axisLabel } from '../data/reconTimeline.js';
-import { buildKnowledgeGraph, layoutKnowledgeGraph, KG_KINDS, KG_COLOR, KG_LABEL, EVIDENCE_STATE } from '../data/knowledgeGraph.js';
+import {
+  buildKnowledgeGraph, layoutKnowledgeGraph, neighbors, blindSpotPaths,
+  KG_KINDS, KG_COLOR, KG_LABEL, EVIDENCE_STATE,
+} from '../data/knowledgeGraph.js';
 import { matrixStats } from './coverageLab.js';
 
 // Coverage Lab tiers that mean "you would MISS this technique" → blind spot.
@@ -106,6 +109,8 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   }
 
   let allEvents = [];
+  let graphFocus = null; // id of the node the analyst clicked to focus, or null
+  let lastGraphEvents = []; // the event set the graph was last built from (for in-place re-render)
   let span = { start: 0, end: 0 };
   let lastIncidents = [];
 
@@ -208,25 +213,36 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
     }
   }
 
+  // Re-render the graph in place (e.g. after a focus change) without recomputing events.
+  function rerenderGraph() { if (lastGraphEvents.length) renderGraph(lastGraphEvents); }
+  function setGraphFocus(id) { graphFocus = (graphFocus === id) ? null : id; rerenderGraph(); }
+
   function renderGraph(events) {
     const W = 360;
     const H = 240;
+    lastGraphEvents = events;
     const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events, coverage: matrixStats().techniques }), { width: W, height: H });
-    if (g.nodes.length <= 1) { graphBox.replaceChildren(); graphBox.hidden = true; return; }
+    if (g.nodes.length <= 1) { graphBox.replaceChildren(); graphBox.hidden = true; graphFocus = null; return; }
     graphBox.hidden = false;
 
-    // One plain-English line so the picture isn't a mystery — and so the two kinds
-    // of line can't be mistaken for each other.
-    const caption = el(doc, 'p', 'recon-graph-caption',
-      'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed in a source; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof. A RED RING marks a technique your detection would miss — a blind spot in this very incident.');
+    // Focus: the clicked node + its direct neighbours stay lit; everything else dims.
+    const focused = graphFocus && g.nodes.some((n) => n.id === graphFocus) ? graphFocus : null;
+    const lit = focused ? new Set([focused, ...neighbors(g, focused).map((x) => x.id)]) : null;
+    const isLit = (id) => !lit || lit.has(id);
+
+    const caption = el(doc, 'p', 'recon-graph-caption', focused
+      ? 'Focused: this node and its direct links are highlighted, the rest dimmed. Click it again or the background to clear. SOLID = observed, DASHED = assessed lead, RED RING = a technique your detection would miss.'
+      : 'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof. A RED RING marks a technique your detection would miss. Click any node to focus it and see what it reaches.');
 
     const s = svg(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, class: 'recon-graph-svg' });
+    s.addEventListener('click', () => { if (focused) setGraphFocus(focused); }); // background clears focus
     for (const e of g.edges) {
       const assessed = e.state !== EVIDENCE_STATE.OBSERVED; // assessed/forecast render dashed + fainter
       const line = svg(doc, 'line', {
         x1: e.a.x, y1: e.a.y, x2: e.b.x, y2: e.b.y,
         stroke: assessed ? 'rgba(176,124,255,0.5)' : 'rgba(212,175,55,0.32)',
         'stroke-width': assessed ? 0.7 : 0.6,
+        opacity: isLit(e.from) && isLit(e.to) ? 1 : 0.1,
         ...(assessed ? { 'stroke-dasharray': '3 2' } : {}),
       });
       const et = svg(doc, 'title');
@@ -240,26 +256,32 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
     for (const n of g.nodes) {
       const r = n.kind === 'victim' ? 6 : 3 + Math.min(4, n.weight);
       const assessed = n.state !== EVIDENCE_STATE.OBSERVED; // assessed nodes (e.g. actors) render fainter + dashed
+      const nodeLit = isLit(n.id);
+      const dim = nodeLit ? 1 : 0.15;
       // Blind spot: a technique in this incident your detection would MISS.
       const blind = n.kind === 'technique' && BLIND_TIERS.has(n.meta?.tier || '-');
       if (blind) {
         s.append(svg(doc, 'circle', {
-          cx: n.x, cy: n.y, r: r + 3, fill: 'none', stroke: '#ff2b2b', 'stroke-width': 1.2, 'stroke-opacity': 0.9, class: 'recon-graph-blind',
+          cx: n.x, cy: n.y, r: r + 3, fill: 'none', stroke: '#ff2b2b', 'stroke-width': 1.2, 'stroke-opacity': 0.9 * dim, class: 'recon-graph-blind',
         }));
       }
+      if (n.id === focused) { // bright ring on the focused node
+        s.append(svg(doc, 'circle', { cx: n.x, cy: n.y, r: r + 5, fill: 'none', stroke: '#fff', 'stroke-width': 1.3, 'stroke-opacity': 0.85 }));
+      }
       const c = svg(doc, 'circle', {
-        cx: n.x, cy: n.y, r, fill: n.color, 'fill-opacity': assessed ? 0.5 : 1,
-        stroke: assessed ? n.color : '#0a0908', 'stroke-width': 1, ...(assessed ? { 'stroke-dasharray': '2 1.5' } : {}),
+        cx: n.x, cy: n.y, r, fill: n.color, 'fill-opacity': (assessed ? 0.5 : 1) * dim, opacity: dim,
+        stroke: assessed ? n.color : '#0a0908', 'stroke-width': 1, class: 'recon-graph-node', ...(assessed ? { 'stroke-dasharray': '2 1.5' } : {}),
       });
       const t = svg(doc, 'title');
-      t.textContent = `${KG_LABEL[n.kind] || n.kind}: ${n.label} · ${n.state}${blind ? ` · BLIND SPOT — detection tier ${n.meta?.tier || '-'} (you would miss this)` : ''}`;
+      t.textContent = `${KG_LABEL[n.kind] || n.kind}: ${n.label} · ${n.state}${blind ? ` · BLIND SPOT — detection tier ${n.meta?.tier || '-'} (you would miss this)` : ''} · click to focus`;
       c.append(t);
+      c.addEventListener('click', (ev) => { ev.stopPropagation(); setGraphFocus(n.id); });
       s.append(c);
-      if (showLabels) {
+      if (showLabels || (focused && nodeLit)) {
         const right = n.x >= W / 2;
         const label = svg(doc, 'text', {
           x: n.x + (right ? r + 3 : -(r + 3)), y: n.y + 2.5,
-          'text-anchor': right ? 'start' : 'end', class: 'recon-graph-label',
+          'text-anchor': right ? 'start' : 'end', class: 'recon-graph-label', opacity: dim,
         });
         label.textContent = n.kind === 'victim' ? 'You' : shorten(String(n.label));
         s.append(label);
@@ -286,7 +308,28 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
       legend.append(blindKey);
     }
 
-    graphBox.replaceChildren(caption, s, legend);
+    const children = [caption, s, legend];
+    // When a node is focused, surface the blind spots reachable from it — the
+    // signature "what connected to this would I miss?" query, inline.
+    if (focused) {
+      const fnode = g.nodes.find((n) => n.id === focused);
+      const rows = blindSpotPaths(g, focused).filter((rw) => rw.blind).slice(0, 4);
+      const info = el(doc, 'div', 'recon-graph-focus');
+      info.append(el(doc, 'span', 'recon-graph-focus-h', `FROM ${KG_LABEL[fnode.kind] || fnode.kind} ${fnode.label}`));
+      if (rows.length) {
+        info.append(el(doc, 'span', 'recon-graph-focus-sub', 'reaches techniques your detection would miss:'));
+        for (const rw of rows) {
+          const line = el(doc, 'div', 'recon-graph-focus-row');
+          line.append(el(doc, 'b', null, rw.technique.label),
+            document.createTextNode(` ${rw.technique.meta?.name || ''} · ${rw.infra.length} infra`));
+          info.append(line);
+        }
+      } else {
+        info.append(el(doc, 'span', 'recon-graph-focus-sub', 'no uncovered techniques reachable from here.'));
+      }
+      children.push(info);
+    }
+    graphBox.replaceChildren(...children);
   }
 
   // Recompute everything from the (possibly rewound) event set.
