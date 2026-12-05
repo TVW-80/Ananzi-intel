@@ -143,6 +143,39 @@ export function buildKnowledgeGraph({
   return { nodes: list, edges: keptEdges, stats };
 }
 
+/**
+ * Deterministic radial layout: each node kind sits on its own ring (victim at
+ * the centre), spaced evenly, so the graph renders the same every time and is
+ * unit-testable. Mirrors reconGraph.layoutGraph but over the KG kind set.
+ * @returns {{nodes:Array<{...,x,y}>, edges:Array<{...,a,b}>}}
+ */
+export function layoutKnowledgeGraph(graph, { width = 360, height = 240 } = {}) {
+  const cx = width / 2;
+  const cy = height / 2;
+  const rings = KG_KINDS.map((k, i) => (i === 0 ? 0 : (Math.min(width, height) / 2 - 16) * (i / (KG_KINDS.length - 1))));
+  const byKind = new Map();
+  for (const n of graph.nodes || []) {
+    if (!byKind.has(n.kind)) byKind.set(n.kind, []);
+    byKind.get(n.kind).push(n);
+  }
+  const placed = (graph.nodes || []).map((n) => {
+    const peers = byKind.get(n.kind);
+    const ki = KG_KINDS.indexOf(n.kind);
+    const ringR = ki >= 0 ? rings[ki] : rings[rings.length - 1];
+    if (ringR === 0) return { ...n, x: cx, y: cy };
+    const k = peers.indexOf(n);
+    // Offset each kind's ring start so sparse graphs spread into a web.
+    const spread = (ki * 2 * Math.PI) / KG_KINDS.length;
+    const angle = (2 * Math.PI * k) / peers.length - Math.PI / 2 + spread;
+    return { ...n, x: Math.round(cx + ringR * Math.cos(angle)), y: Math.round(cy + ringR * Math.sin(angle)) };
+  });
+  const pos = new Map(placed.map((n) => [n.id, n]));
+  return {
+    nodes: placed,
+    edges: (graph.edges || []).map((e) => ({ ...e, a: pos.get(e.from), b: pos.get(e.to) })).filter((e) => e.a && e.b),
+  };
+}
+
 /** Node ids directly linked to `id`, with the connecting edge. */
 export function neighbors(graph, id) {
   const out = [];

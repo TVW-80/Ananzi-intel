@@ -15,7 +15,7 @@
  */
 import { correlateIncidents, collectReconEvents, toEvent, RECON_DISCLAIMER } from '../data/incidentCorrelation.js';
 import { buildTimeline, visibleAsOf, axisLabel } from '../data/reconTimeline.js';
-import { buildGraph, layoutGraph, NODE_TYPES, TYPE_COLOR, TYPE_LABEL } from '../data/reconGraph.js';
+import { buildKnowledgeGraph, layoutKnowledgeGraph, KG_KINDS, KG_COLOR, KG_LABEL, EVIDENCE_STATE } from '../data/knowledgeGraph.js';
 import { narrate, caseFile } from '../data/reconNarrative.js';
 import { techniqueTrends, topRising } from '../data/reconCampaign.js';
 import { techniqueUrl } from '../data/attackTtp.js';
@@ -207,24 +207,41 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   function renderGraph(events) {
     const W = 360;
     const H = 240;
-    const g = layoutGraph(buildGraph(events), { width: W, height: H });
+    const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events }), { width: W, height: H });
     if (g.nodes.length <= 1) { graphBox.replaceChildren(); graphBox.hidden = true; return; }
     graphBox.hidden = false;
 
-    // One plain-English line so the picture isn't a mystery.
+    // One plain-English line so the picture isn't a mystery — and so the two kinds
+    // of line can't be mistaken for each other.
     const caption = el(doc, 'p', 'recon-graph-caption',
-      'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often; a line means they appeared together.');
+      'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed in a source; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof.');
 
     const s = svg(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, class: 'recon-graph-svg' });
-    for (const e of g.edges) s.append(svg(doc, 'line', { x1: e.a.x, y1: e.a.y, x2: e.b.x, y2: e.b.y, stroke: 'rgba(212,175,55,0.3)', 'stroke-width': 0.6 }));
+    for (const e of g.edges) {
+      const assessed = e.state !== EVIDENCE_STATE.OBSERVED; // assessed/forecast render dashed + fainter
+      const line = svg(doc, 'line', {
+        x1: e.a.x, y1: e.a.y, x2: e.b.x, y2: e.b.y,
+        stroke: assessed ? 'rgba(176,124,255,0.5)' : 'rgba(212,175,55,0.32)',
+        'stroke-width': assessed ? 0.7 : 0.6,
+        ...(assessed ? { 'stroke-dasharray': '3 2' } : {}),
+      });
+      const et = svg(doc, 'title');
+      et.textContent = `${e.rel || 'link'} · ${e.state}${e.source ? ` · ${e.source}` : ''}${e.reason ? ` — ${e.reason}` : ''}`;
+      line.append(et);
+      s.append(line);
+    }
 
     const showLabels = g.nodes.length <= 22; // beyond this, labels turn into a hairball — legend + hover carry it
     const shorten = (txt, n = 16) => (txt.length > n ? `${txt.slice(0, n - 1)}…` : txt);
     for (const n of g.nodes) {
-      const r = n.type === 'victim' ? 6 : 3 + Math.min(4, n.weight);
-      const c = svg(doc, 'circle', { cx: n.x, cy: n.y, r, fill: n.color, stroke: '#0a0908', 'stroke-width': 1 });
+      const r = n.kind === 'victim' ? 6 : 3 + Math.min(4, n.weight);
+      const assessed = n.state !== EVIDENCE_STATE.OBSERVED; // assessed nodes (e.g. actors) render fainter + dashed
+      const c = svg(doc, 'circle', {
+        cx: n.x, cy: n.y, r, fill: n.color, 'fill-opacity': assessed ? 0.5 : 1,
+        stroke: assessed ? n.color : '#0a0908', 'stroke-width': 1, ...(assessed ? { 'stroke-dasharray': '2 1.5' } : {}),
+      });
       const t = svg(doc, 'title');
-      t.textContent = `${TYPE_LABEL[n.type] || n.type}: ${n.label}`; // friendly type in the tooltip too
+      t.textContent = `${KG_LABEL[n.kind] || n.kind}: ${n.label} · ${n.state}`;
       c.append(t);
       s.append(c);
       if (showLabels) {
@@ -233,21 +250,25 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
           x: n.x + (right ? r + 3 : -(r + 3)), y: n.y + 2.5,
           'text-anchor': right ? 'start' : 'end', class: 'recon-graph-label',
         });
-        label.textContent = n.type === 'victim' ? 'You' : shorten(String(n.label));
+        label.textContent = n.kind === 'victim' ? 'You' : shorten(String(n.label));
         s.append(label);
       }
     }
 
-    // Legend: decode the colours (only the types this incident actually has).
-    const present = NODE_TYPES.filter((ty) => g.nodes.some((n) => n.type === ty));
+    // Legend: the kinds this incident has, plus the provenance key (solid vs dashed).
+    const present = KG_KINDS.filter((ty) => g.nodes.some((n) => n.kind === ty));
     const legend = el(doc, 'div', 'recon-graph-legend');
     for (const ty of present) {
       const item = el(doc, 'span', 'recon-graph-legend-item');
       const dot = el(doc, 'span', 'recon-graph-legend-dot');
-      dot.style.background = TYPE_COLOR[ty];
-      item.append(dot, el(doc, 'span', null, TYPE_LABEL[ty]));
+      dot.style.background = KG_COLOR[ty];
+      item.append(dot, el(doc, 'span', null, KG_LABEL[ty]));
       legend.append(item);
     }
+    const key = el(doc, 'span', 'recon-graph-legend-item recon-graph-legend-prov');
+    key.append(el(doc, 'span', 'recon-graph-prov-solid'), el(doc, 'span', null, 'observed'),
+      el(doc, 'span', 'recon-graph-prov-dashed'), el(doc, 'span', null, 'assessed (lead)'));
+    legend.append(key);
 
     graphBox.replaceChildren(caption, s, legend);
   }

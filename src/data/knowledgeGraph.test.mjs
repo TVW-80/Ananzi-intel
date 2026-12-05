@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildKnowledgeGraph, neighbors, blindSpotPaths, EVIDENCE_STATE, HOME_VICTIM,
+  buildKnowledgeGraph, layoutKnowledgeGraph, neighbors, blindSpotPaths, EVIDENCE_STATE, HOME_VICTIM,
 } from './knowledgeGraph.js';
 
 const coverage = new Map([
@@ -65,6 +65,15 @@ test('blindSpotPaths: from a malware family, missed techniques surface first wit
   assert.equal(rows[0].blind, true);
   assert.ok(rows[0].infra.some((n) => n.id === 'ip:203.0.113.9'));
   assert.deepEqual(blindSpotPaths(g, 'nonexistent'), []);
+});
+
+test('layoutKnowledgeGraph places the victim at centre and resolves edge endpoints', () => {
+  const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events, coverage }), { width: 360, height: 240 });
+  const victim = g.nodes.find((n) => n.kind === 'victim');
+  assert.equal(victim.x, 180);
+  assert.equal(victim.y, 120);
+  assert.ok(g.nodes.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y)));
+  assert.ok(g.edges.every((e) => e.a && e.b && e.state)); // endpoints resolved, provenance preserved
 });
 
 test('buildKnowledgeGraph degrades to just the victim with no inputs', () => {

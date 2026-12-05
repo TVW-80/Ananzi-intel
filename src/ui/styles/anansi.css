@@ -1832,6 +1832,11 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-graph-legend-dot {
   width: 9px; height: 9px; border-radius: 50%; flex: none; border: 1px solid #0a0908;
 }
+/* provenance key: solid = observed, dashed = assessed (a lead) */
+.recon-graph-legend-prov { gap: 4px; }
+.recon-graph-prov-solid, .recon-graph-prov-dashed { width: 14px; height: 0; flex: none; }
+.recon-graph-prov-solid { border-top: 2px solid rgba(212, 175, 55, 0.8); }
+.recon-graph-prov-dashed { border-top: 2px dashed rgba(176, 124, 255, 0.85); }
 /* incident cards */
 .recon-list { display: flex; flex-direction: column; gap: 6px; }
 .recon-card { border-left: 2px solid var(--conf, #d4af37); padding: 4px 2px 4px 7px; }
