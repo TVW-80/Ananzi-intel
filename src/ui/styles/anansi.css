@@ -1859,6 +1859,7 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
   border-top: 1px dashed rgba(255, 43, 43, 0.3);
 }
 .recon-graph-focus-h { font-size: 9px; letter-spacing: 0.1em; color: #e8d9a8; }
+.recon-graph-focus-ev { font-size: 9px; color: #7fc2ff; margin-bottom: 2px; }
 .recon-graph-focus-sub { font-size: 9px; color: #b9a97a; margin-bottom: 1px; }
 .recon-graph-focus-row { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); }
 .recon-graph-focus-row b { color: #ff6a6a; font-weight: 700; }

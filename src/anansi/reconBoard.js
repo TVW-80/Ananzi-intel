@@ -21,6 +21,7 @@ import {
 } from '../data/knowledgeGraph.js';
 import { matrixStats } from './coverageLab.js';
 import { clusterCampaigns, campaignLabel } from '../data/campaignClustering.js';
+import { evidenceTrail, evidenceLabel } from '../data/provenance.js';
 
 // Coverage Lab tiers that mean "you would MISS this technique" → blind spot.
 const BLIND_TIERS = new Set(['M', 'E', '-']);
@@ -340,6 +341,8 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
       const rows = blindSpotPaths(g, focused).filter((rw) => rw.blind).slice(0, 4);
       const info = el(doc, 'div', 'recon-graph-focus');
       info.append(el(doc, 'span', 'recon-graph-focus-h', `FROM ${KG_LABEL[fnode.kind] || fnode.kind} ${fnode.label}`));
+      // Evidence trail: where this entity's links come from and how sure we are.
+      info.append(el(doc, 'span', 'recon-graph-focus-ev', `evidence — ${evidenceLabel(evidenceTrail(g, focused))}`));
       if (rows.length) {
         info.append(el(doc, 'span', 'recon-graph-focus-sub', 'reaches techniques your detection would miss:'));
         for (const rw of rows) {
