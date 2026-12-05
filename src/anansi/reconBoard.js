@@ -16,6 +16,10 @@
 import { correlateIncidents, collectReconEvents, toEvent, RECON_DISCLAIMER } from '../data/incidentCorrelation.js';
 import { buildTimeline, visibleAsOf, axisLabel } from '../data/reconTimeline.js';
 import { buildKnowledgeGraph, layoutKnowledgeGraph, KG_KINDS, KG_COLOR, KG_LABEL, EVIDENCE_STATE } from '../data/knowledgeGraph.js';
+import { matrixStats } from './coverageLab.js';
+
+// Coverage Lab tiers that mean "you would MISS this technique" → blind spot.
+const BLIND_TIERS = new Set(['M', 'E', '-']);
 import { narrate, caseFile } from '../data/reconNarrative.js';
 import { techniqueTrends, topRising } from '../data/reconCampaign.js';
 import { techniqueUrl } from '../data/attackTtp.js';
@@ -207,14 +211,14 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   function renderGraph(events) {
     const W = 360;
     const H = 240;
-    const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events }), { width: W, height: H });
+    const g = layoutKnowledgeGraph(buildKnowledgeGraph({ events, coverage: matrixStats().techniques }), { width: W, height: H });
     if (g.nodes.length <= 1) { graphBox.replaceChildren(); graphBox.hidden = true; return; }
     graphBox.hidden = false;
 
     // One plain-English line so the picture isn't a mystery — and so the two kinds
     // of line can't be mistaken for each other.
     const caption = el(doc, 'p', 'recon-graph-caption',
-      'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed in a source; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof.');
+      'How this incident connects: you sit at the centre, with the threat actors, techniques, malware, vulnerabilities and infrastructure tied to it radiating out. A bigger dot was seen more often. A SOLID line was directly observed in a source; a DASHED line is an assessed lead (e.g. an actor that shares a technique) — a hypothesis, not proof. A RED RING marks a technique your detection would miss — a blind spot in this very incident.');
 
     const s = svg(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, class: 'recon-graph-svg' });
     for (const e of g.edges) {
@@ -236,12 +240,19 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
     for (const n of g.nodes) {
       const r = n.kind === 'victim' ? 6 : 3 + Math.min(4, n.weight);
       const assessed = n.state !== EVIDENCE_STATE.OBSERVED; // assessed nodes (e.g. actors) render fainter + dashed
+      // Blind spot: a technique in this incident your detection would MISS.
+      const blind = n.kind === 'technique' && BLIND_TIERS.has(n.meta?.tier || '-');
+      if (blind) {
+        s.append(svg(doc, 'circle', {
+          cx: n.x, cy: n.y, r: r + 3, fill: 'none', stroke: '#ff2b2b', 'stroke-width': 1.2, 'stroke-opacity': 0.9, class: 'recon-graph-blind',
+        }));
+      }
       const c = svg(doc, 'circle', {
         cx: n.x, cy: n.y, r, fill: n.color, 'fill-opacity': assessed ? 0.5 : 1,
         stroke: assessed ? n.color : '#0a0908', 'stroke-width': 1, ...(assessed ? { 'stroke-dasharray': '2 1.5' } : {}),
       });
       const t = svg(doc, 'title');
-      t.textContent = `${KG_LABEL[n.kind] || n.kind}: ${n.label} · ${n.state}`;
+      t.textContent = `${KG_LABEL[n.kind] || n.kind}: ${n.label} · ${n.state}${blind ? ` · BLIND SPOT — detection tier ${n.meta?.tier || '-'} (you would miss this)` : ''}`;
       c.append(t);
       s.append(c);
       if (showLabels) {
@@ -269,6 +280,11 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
     key.append(el(doc, 'span', 'recon-graph-prov-solid'), el(doc, 'span', null, 'observed'),
       el(doc, 'span', 'recon-graph-prov-dashed'), el(doc, 'span', null, 'assessed (lead)'));
     legend.append(key);
+    if (g.nodes.some((n) => n.kind === 'technique' && BLIND_TIERS.has(n.meta?.tier || '-'))) {
+      const blindKey = el(doc, 'span', 'recon-graph-legend-item');
+      blindKey.append(el(doc, 'span', 'recon-graph-legend-blind'), el(doc, 'span', null, 'detection blind spot'));
+      legend.append(blindKey);
+    }
 
     graphBox.replaceChildren(caption, s, legend);
   }
