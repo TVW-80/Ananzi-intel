@@ -1820,6 +1820,12 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-campaign-h { font-size: 8.5px; letter-spacing: 0.12em; color: #8fd46b; }
 .recon-campaign-item { font-family: var(--font-mono); font-size: 9.5px; color: #8fd46b; text-decoration: none; }
 .recon-campaign-item:hover { text-decoration: underline; }
+/* campaigns: hosts clustered by shared infrastructure */
+.recon-campaigns { display: flex; flex-direction: column; gap: 2px; }
+.recon-campaigns-h { font-size: 8.5px; letter-spacing: 0.1em; color: #b07cff; margin-bottom: 1px; }
+.recon-campaign-row { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-secondary); }
+.recon-campaign-row b { color: #b07cff; font-weight: 700; }
+.recon-campaign-row-sub { color: var(--text-secondary); opacity: 0.8; }
 /* link graph */
 .recon-graph { border: 1px solid rgba(212, 175, 55, 0.18); border-radius: 2px; padding: 6px; }
 .recon-graph-svg { width: 100%; height: auto; display: block; }

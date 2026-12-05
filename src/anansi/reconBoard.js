@@ -20,6 +20,7 @@ import {
   KG_KINDS, KG_COLOR, KG_LABEL, EVIDENCE_STATE,
 } from '../data/knowledgeGraph.js';
 import { matrixStats } from './coverageLab.js';
+import { clusterCampaigns, campaignLabel } from '../data/campaignClustering.js';
 
 // Coverage Lab tiers that mean "you would MISS this technique" → blind spot.
 const BLIND_TIERS = new Set(['M', 'E', '-']);
@@ -82,10 +83,11 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   const asOf = el(doc, 'div', 'recon-asof', 'Live');
   tlWrap.append(tlSvgBox, scrub, asOf);
   const campaign = el(doc, 'div', 'recon-campaign');
+  const campaignsBox = el(doc, 'div', 'recon-campaigns');
   const list = el(doc, 'div', 'recon-list');
   const graphBox = el(doc, 'div', 'recon-graph');
   const empty = el(doc, 'div', 'recon-empty', 'No correlated incidents yet.');
-  body.append(narrative, disclaimer, tlWrap, campaign, graphBox, list, empty);
+  body.append(narrative, disclaimer, tlWrap, campaign, campaignsBox, graphBox, list, empty);
   wrap.append(head, body);
 
   // Standalone (its own panel) is always open; the inline board collapses and
@@ -211,6 +213,28 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
       a.rel = 'noopener noreferrer';
       campaign.append(a);
     }
+  }
+
+  // Campaigns: cluster the hosts by shared infrastructure (ASN / malware) so the
+  // primary object is the operation, not the indicator. A lead, not proof —
+  // co-located hosting shares an ASN too, so this is labelled as such.
+  function renderCampaigns(events) {
+    const campaigns = clusterCampaigns(events).slice(0, 5);
+    if (!campaigns.length) { campaignsBox.replaceChildren(); campaignsBox.hidden = true; return; }
+    campaignsBox.hidden = false;
+    const nodes = [el(doc, 'span', 'recon-campaigns-h', 'CAMPAIGNS · clustered by shared infrastructure (a lead, not proof)')];
+    for (const c of campaigns) {
+      const row = el(doc, 'div', 'recon-campaign-row');
+      row.append(el(doc, 'b', null, c.id), document.createTextNode(` ${campaignLabel(c).replace(`${c.id} · `, '')}`));
+      const sub = [
+        c.malware.length ? c.malware.slice(0, 2).join(', ') : null,
+        c.countries.length ? `${c.countries.length} countr${c.countries.length === 1 ? 'y' : 'ies'}` : null,
+      ].filter(Boolean).join(' · ');
+      if (sub) row.append(el(doc, 'span', 'recon-campaign-row-sub', ` — ${sub}`));
+      row.title = `IPs: ${c.ips.slice(0, 8).join(', ')}${c.ips.length > 8 ? ` +${c.ips.length - 8} more` : ''}\nASNs: ${c.asns.join(', ') || '—'}\ntechniques: ${c.techniques.join(', ') || '—'}`;
+      nodes.push(row);
+    }
+    campaignsBox.replaceChildren(...nodes);
   }
 
   // Re-render the graph in place (e.g. after a focus change) without recomputing events.
@@ -347,6 +371,7 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
     tally.textContent = incidents.length ? `${incidents.length} incident${incidents.length === 1 ? '' : 's'}` : '';
     narrative.textContent = narrate(incidents, { now: now() });
     renderCampaign(events);
+    renderCampaigns(events);
     renderGraph(events);
     empty.hidden = incidents.length > 0;
     list.replaceChildren(...incidents.map(incidentCard));
