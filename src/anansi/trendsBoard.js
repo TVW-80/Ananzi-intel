@@ -18,6 +18,7 @@
 import { matrixStats, EVIDENCE_UI } from './coverageLab.js';
 import { adversaryPressure, pressureBand } from './adversaryPressure.js';
 import { liveGroupOverlap, groupOverlapLabel } from './trendsActors.js';
+import { forecastVolume, forecastLabel } from '../data/exposureForecast.js';
 import { RECON_DISCLAIMER } from '../data/incidentCorrelation.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -198,6 +199,20 @@ export function createTrendsBoard(doc = document, { onClose = null } = {}) {
     const leg = el(doc, 'div', 'tb-legend');
     leg.innerHTML = '<span class="tb-leg-uniq">● unique hostiles</span><span class="tb-leg-new">● new infrastructure</span>';
     vol.append(leg);
+    // FORECAST — a projection of next-day volume from the recent trend, rendered
+    // distinctly from the measured lines above. Never an observation; only shown
+    // when there is enough history, with its confidence stated.
+    const fc = forecastVolume(trends.perDay || []);
+    if (fc) {
+      const f = el(doc, 'div', 'tb-forecast');
+      const dir = fc.direction === 'rising' ? '▲' : fc.direction === 'falling' ? '▼' : '■';
+      f.append(
+        el(doc, 'span', 'tb-forecast-tag', 'FORECAST'),
+        el(doc, 'span', 'tb-forecast-txt', `next day ~${fmt(fc.projected)} (${fmt(fc.band[0])}–${fmt(fc.band[1])}) ${dir} ${fc.deltaPct >= 0 ? '+' : ''}${fc.deltaPct}% · ${fc.confidence}% confidence`),
+      );
+      f.title = forecastLabel(fc);
+      vol.append(f);
+    }
 
     // worst networks
     const nets = (trends.worstNetworks || []).slice(0, 8);

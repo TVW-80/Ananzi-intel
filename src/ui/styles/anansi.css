@@ -2218,6 +2218,10 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .tb-legend { display: flex; gap: 16px; font-size: 9px; letter-spacing: .08em; margin-top: 6px; color: var(--tb-dim); }
 .tb-leg-uniq { color: var(--tb-yellow); }
 .tb-leg-new { color: var(--tb-cyan); }
+/* forecast: a projection, rendered translucent + dashed so it never reads as measured */
+.tb-forecast { margin-top: 8px; padding: 5px 8px; display: flex; align-items: baseline; gap: 8px; border: 1px dashed rgba(255, 255, 255, 0.28); background: rgba(255, 255, 255, 0.03); opacity: 0.88; }
+.tb-forecast-tag { font-size: 8px; letter-spacing: 0.18em; color: #fff; opacity: 0.7; border: 1px solid rgba(255, 255, 255, 0.3); padding: 0 4px; flex: none; }
+.tb-forecast-txt { font-size: 9.5px; color: var(--tb-dim); font-style: italic; }
 
 /* table */
 .tb-table { width: 100%; border-collapse: collapse; font-size: 11px; }
