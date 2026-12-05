@@ -33,6 +33,7 @@ import { buildReplay } from '../data/replayModel.js';
 import { createCopilot, groundingContext } from './copilot.js';
 import { createCoverageLab, matrixStats, EVIDENCE_UI } from './coverageLab.js';
 import { createTrendsBoard } from './trendsBoard.js';
+import { sourceHealth, healthBand } from './sourceHealth.js';
 import { openStreetView, googlePanoUrl } from './streetView.js';
 
 // Distinct glyph per category (monochrome symbols; coloured by the SVG badge).
@@ -598,6 +599,23 @@ function createHud({ onReplay = null } = {}) {
       link: a.link, source: a.source, details: a.details || [],
       onExplain: () => explainFocus({ kind: 'alert', title: a.title, source: a.source, plain: a.plain || null, technical: a.technical || null }),
     }));
+    // SOURCE HEALTH rollup — how much of the picture is live, and where a free
+    // key would buy more coverage. Honest: summarises reported feed status only.
+    const health = sourceHealth(b.feeds);
+    const hb = healthBand(health.score);
+    const healthSummary = el('div', 'attack-map-feed-health');
+    const healthScore = el('b', null, `${health.score}% ${hb.label}`);
+    healthScore.style.color = hb.color;
+    const healthHead = el('div', 'attack-map-feed-health-score');
+    healthHead.append(el('span', null, 'SOURCE HEALTH'), healthScore);
+    healthSummary.append(healthHead);
+    const healthParts = [`${health.live}/${health.total} live`];
+    if (health.buckets.degraded) healthParts.push(`${health.buckets.degraded} degraded`);
+    const offish = health.buckets.keyLimited + health.buckets.off;
+    if (offish) healthParts.push(`${offish} off`);
+    if (health.keyWins.length) healthParts.push(`${health.keyWins.length} improve with a free key`);
+    healthSummary.append(el('div', 'attack-map-feed-health-sub', healthParts.join(' · ')));
+
     const feeds = (b.feeds || []).map((f) => {
       const row = el('div', `attack-map-feed attack-map-feed-${f.status}`);
       const note = f.status === 'key-required'
@@ -672,7 +690,7 @@ function createHud({ onReplay = null } = {}) {
     }
     sections.push(
       section('WHAT YOU’RE LOOKING AT (full key: LEGEND, bottom-right)', legend),
-      section('SOURCES', feeds),
+      section('SOURCES', [healthSummary, ...feeds]),
     );
     panel.replaceChildren(...sections);
   }

@@ -2964,6 +2964,7 @@
       "src/data/reconTimeline.js",
       "src/anansi/skyMath.js",
       "src/anansi/attackMap.js",
+      "src/anansi/sourceHealth.js",
       "src/anansi/hamptonRoadsLayer.js"
     ],
     "external": [
@@ -3591,6 +3592,7 @@
       "src/data/pwnedPasswords.js",
       "src/anansi/skyMath.js",
       "src/anansi/attackMap.js",
+      "src/anansi/sourceHealth.js",
       "src/anansi/hamptonRoadsLayer.js",
       "src/data/hamptonRoads757.js",
       "src/data/hamptonRoadsMaritime.js"

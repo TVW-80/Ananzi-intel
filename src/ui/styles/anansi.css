@@ -1049,6 +1049,11 @@ body.console-mode #command-dock.angular-panel {
 .attack-map-feed-key-required b { color: #f4cf5e; }
 .attack-map-feed-error b,
 .attack-map-feed-stale b { color: #ff8a1f; }
+/* source-health rollup above the per-feed list */
+.attack-map-feed-health { margin-bottom: 6px; padding-bottom: 5px; border-bottom: 1px solid rgba(212, 175, 55, 0.18); }
+.attack-map-feed-health-score { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 10px; letter-spacing: 0.08em; color: var(--text-secondary); }
+.attack-map-feed-health-score b { font-weight: 700; }
+.attack-map-feed-health-sub { font-size: 9px; color: var(--text-secondary); opacity: 0.85; margin-top: 2px; }
 
 /* TRENDS section: daily-volume sparkline + ASN / repeat-offender leaderboards. */
 .attack-map-sub {
