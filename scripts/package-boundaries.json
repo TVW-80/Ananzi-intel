@@ -2977,6 +2977,7 @@
       "src/anansi/skyMath.js",
       "src/anansi/attackMap.js",
       "src/anansi/sourceHealth.js",
+      "src/anansi/cyberStability.js",
       "src/anansi/hamptonRoadsLayer.js"
     ],
     "external": [
@@ -3609,6 +3610,7 @@
       "src/anansi/skyMath.js",
       "src/anansi/attackMap.js",
       "src/anansi/sourceHealth.js",
+      "src/anansi/cyberStability.js",
       "src/anansi/hamptonRoadsLayer.js",
       "src/data/hamptonRoads757.js",
       "src/data/hamptonRoadsMaritime.js"

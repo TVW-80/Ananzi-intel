@@ -34,6 +34,7 @@ import { createCopilot, groundingContext } from './copilot.js';
 import { createCoverageLab, matrixStats, EVIDENCE_UI } from './coverageLab.js';
 import { createTrendsBoard } from './trendsBoard.js';
 import { sourceHealth, healthBand } from './sourceHealth.js';
+import { cyberStability, stabilityBand } from './cyberStability.js';
 import { openStreetView, googlePanoUrl } from './streetView.js';
 
 // Distinct glyph per category (monochrome symbols; coloured by the SVG badge).
@@ -635,7 +636,27 @@ function createHud({ onReplay = null } = {}) {
       if (e.top?.length) card.append(el('p', 'attack-map-tech', `TOP: ${e.top.map((t) => `${t.country} ${fmt(t.count)}`).join(' · ')}`));
       return card;
     });
+    // CYBER STABILITY — a single headline read of how stressed the picture is,
+    // fused transparently from routing incidents, attack rate, malware, phishing
+    // and attack breadth. A composite index (shown as its parts), not a measurement.
+    const stab = cyberStability(b);
+    const sband = stabilityBand(stab.score);
+    const stabEl = el('div', 'attack-map-stability');
+    const stabScore = el('b', null, String(stab.score));
+    stabScore.style.color = sband.color;
+    const stabHead = el('div', 'attack-map-stability-score');
+    stabHead.append(el('span', null, 'CYBER STABILITY'), stabScore, Object.assign(el('span', 'attack-map-stability-band'), { textContent: sband.label, style: `color:${sband.color}` }));
+    stabEl.append(stabHead);
+    if (stab.factors.length) {
+      const fl = el('div', 'attack-map-stability-factors');
+      for (const f of stab.factors.slice(0, 5)) fl.append(el('div', 'attack-map-stability-factor', `−${f.penalty}  ${f.label} · ${f.detail}`));
+      stabEl.append(fl);
+    } else {
+      stabEl.append(el('div', 'attack-map-stability-factors', 'no active stressors in view'));
+    }
+
     const sections = [
+      section('CYBER STABILITY', [stabEl]),
       section('ALERTS — PLAIN ENGLISH + TECHNICAL', alerts.length ? alerts : [el('p', 'attack-map-plain', 'No alerts yet — add keys in POWER UP or wait for the next refresh.')]),
     ];
     if (exposure.length) sections.push(section('EXPOSED TO THE INTERNET (Shodan counts, free)', exposure));

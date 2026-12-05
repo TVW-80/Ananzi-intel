@@ -1054,6 +1054,13 @@ body.console-mode #command-dock.angular-panel {
 .attack-map-feed-health-score { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 10px; letter-spacing: 0.08em; color: var(--text-secondary); }
 .attack-map-feed-health-score b { font-weight: 700; }
 .attack-map-feed-health-sub { font-size: 9px; color: var(--text-secondary); opacity: 0.85; margin-top: 2px; }
+/* cyber stability headline index */
+.attack-map-stability-score { display: flex; align-items: baseline; gap: 10px; }
+.attack-map-stability-score > span:first-child { font-size: 10px; letter-spacing: 0.1em; color: var(--text-secondary); }
+.attack-map-stability-score b { font-family: var(--font-mono); font-size: 28px; font-weight: 700; line-height: 1; }
+.attack-map-stability-band { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; }
+.attack-map-stability-factors { margin-top: 6px; display: flex; flex-direction: column; gap: 1px; }
+.attack-map-stability-factor { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); }
 
 /* TRENDS section: daily-volume sparkline + ASN / repeat-offender leaderboards. */
 .attack-map-sub {
