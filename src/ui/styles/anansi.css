@@ -1711,6 +1711,15 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .atk-cov-drift-item { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); }
 .atk-cov-src { font-family: var(--font-mono); font-size: 8px; color: var(--text-secondary); opacity: 0.75; margin-top: 2px; }
 
+/* Sigma detection depth — untapped public-rule coverage */
+.atk-cov-sigma { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; padding-top: 4px; border-top: 1px dashed rgba(63, 167, 255, 0.22); }
+.atk-cov-sigma-h { font-size: 9px; letter-spacing: 0.1em; color: #7fc2ff; }
+.atk-cov-sigma-sub { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); line-height: 1.4; margin-bottom: 2px; }
+.atk-cov-sigma-row { display: grid; grid-template-columns: 46px 1fr auto; gap: 8px; align-items: baseline; font-family: var(--font-mono); font-size: 9px; }
+.atk-cov-sigma-id { color: #f4cf5e; font-weight: 700; }
+.atk-cov-sigma-name { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atk-cov-sigma-n { color: #3fa7ff; white-space: nowrap; }
+
 /* FANGS service / outage status board (statuspage.io — the honest Downdetector). */
 .svc-status { padding: 8px 12px; border-bottom: 1px solid rgba(212, 175, 55, 0.2); }
 .svc-status-head {

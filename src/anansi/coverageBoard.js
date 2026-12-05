@@ -13,7 +13,8 @@
  * Only labels, colours and notes are written here. English-only (src/anansi/**).
  */
 import { COVERAGE_DATA } from './coverageData.generated.js';
-import { kpiTiles, miniMatrix, legend } from './coverageLab.js';
+import { kpiTiles, miniMatrix, legend, matrixStats } from './coverageLab.js';
+import { sigmaCoverage } from './sigmaCoverage.js';
 
 const D = COVERAGE_DATA;
 
@@ -142,6 +143,30 @@ export function createCoverageBoard(doc = document, snapshot = COVERAGE_SNAPSHOT
       `real telemetry: ${pct1(tm.captureRecall)} capture detection (${tm.detected}/${tm.captures}) · ${tm.techDetected}/${tm.techLabeled} techniques · ${tm.sensors} log sources contributing · ${tm.rules.toLocaleString('en-US')} rules`));
   }
   body.append(card);
+
+  // Sigma detection depth — public SigmaHQ rules available vs what FANGS tests.
+  // Surfaces UNTAPPED DETECTION: techniques with ready-made rules not yet covered.
+  const sig = sigmaCoverage(matrixStats().techniques);
+  if (sig.potential) {
+    const sg = el(doc, 'div', 'atk-cov-sigma');
+    sg.append(
+      el(doc, 'span', 'atk-cov-sigma-h', 'SIGMA DEPTH · untapped detection'),
+      el(doc, 'span', `atk-cov-badge ${sig.maturity >= 50 ? 'ok' : 'below'}`, `${sig.maturity}% tapped · ${sig.tapped}/${sig.potential}`),
+    );
+    sg.append(el(doc, 'div', 'atk-cov-sigma-sub',
+      `${sig.untapped.length} technique${sig.untapped.length === 1 ? '' : 's'} have public SigmaHQ rules FANGS doesn't yet detect — ready-made coverage (corpus @${sig.corpus.commit})`));
+    for (const u of sig.untapped.slice(0, 6)) {
+      const row = el(doc, 'div', 'atk-cov-sigma-row');
+      row.append(
+        el(doc, 'span', 'atk-cov-sigma-id', u.id),
+        el(doc, 'span', 'atk-cov-sigma-name', u.name),
+        el(doc, 'span', 'atk-cov-sigma-n', `${u.rules} rules`),
+      );
+      row.title = `${u.rules} public Sigma rules tag ${u.id} ${u.name}; FANGS evidence tier ${u.tier} (not detected on real traces)`;
+      sg.append(row);
+    }
+    body.append(sg);
+  }
 
   if (snapshot.drift.length) {
     const drift = el(doc, 'div', 'atk-cov-drift');
