@@ -13,7 +13,7 @@
  * Only labels, colours and notes are written here. English-only (src/anansi/**).
  */
 import { COVERAGE_DATA } from './coverageData.generated.js';
-import { kpiTiles, miniMatrix, legend, matrixStats } from './coverageLab.js';
+import { miniMatrix, matrixStats } from './coverageLab.js';
 import { sigmaCoverage } from './sigmaCoverage.js';
 
 const D = COVERAGE_DATA;
@@ -84,97 +84,82 @@ export function createCoverageBoard(doc = document, snapshot = COVERAGE_SNAPSHOT
   head.append(headL, tally);
 
   const body = el(doc, 'div', 'atk-cov-body');
-  body.append(kpiTiles(doc, D, { compact: true }));
+  const sc = snapshot.scorecard;
 
-  // Thumbnail of the matrix — one click opens the lab.
+  // ── Headline verdict: one number, plain words ────────────────────────────
+  const detFrac = tm.captureRecall != null ? tm.captureRecall : sc.recall;
+  const detPct = Math.round((detFrac || 0) * 100);
+  const band = detPct >= 70
+    ? { l: 'STRONG', c: '#3fd07a' }
+    : detPct >= 40 ? { l: 'FAIR', c: '#f4cf5e' } : { l: 'WEAK', c: '#ff7a1f' };
+  const verdict = el(doc, 'div', 'atk-cov-verdict');
+  const vnum = el(doc, 'b', 'atk-cov-verdict-num', `${detPct}%`);
+  vnum.style.color = band.c;
+  const vband = el(doc, 'span', 'atk-cov-verdict-band', band.l);
+  vband.style.color = band.c;
+  verdict.append(el(doc, 'span', 'atk-cov-verdict-label', 'ATTACKS WE CATCH'), vnum, vband);
+  body.append(verdict);
+  body.append(el(doc, 'div', 'atk-cov-lead',
+    `Of the real attacks our sensors actually logged, we detected about ${detPct}%. The rest slipped through unseen.`));
+
+  // ── Plain-language stat rows (brief style: a number + what it means) ──────
+  const statRow = (label, value, why, color) => {
+    const row = el(doc, 'div', 'atk-cov-stat');
+    const top = el(doc, 'div', 'atk-cov-stat-top');
+    const v = el(doc, 'b', 'atk-cov-stat-val', value);
+    if (color) v.style.color = color;
+    top.append(el(doc, 'span', 'atk-cov-stat-label', label), v);
+    row.append(top, el(doc, 'div', 'atk-cov-stat-why', why));
+    return row;
+  };
+  const prec = tm.alertPrecision != null ? tm.alertPrecision : sc.alertPrecision;
+  const precPct = Math.round((prec || 0) * 100);
+  body.append(statRow('Alert accuracy', `${precPct}%`,
+    'When we raise an alert, how often it’s a real detection. Low means a noisy, false-alarm-heavy feed.',
+    precPct >= 50 ? '#3fd07a' : '#ff7a1f'));
+  if (tm.techDetected != null) {
+    body.append(statRow('Techniques we can catch', `${tm.techDetected} of ${tm.techLabeled}`,
+      'Distinct ATT&CK attack techniques we actually detect on real traces.'));
+  }
+  const sig = sigmaCoverage(matrixStats().techniques);
+  if (sig.potential) {
+    body.append(statRow('Ready-made coverage unused', `${sig.untapped.length}`,
+      'Techniques that already have public Sigma rules we haven’t switched on — the cheapest wins. Top three:', '#7fc2ff'));
+    const untapped = el(doc, 'div', 'atk-cov-untapped');
+    for (const u of sig.untapped.slice(0, 3)) {
+      const r = el(doc, 'div', 'atk-cov-untapped-row');
+      r.append(el(doc, 'b', null, u.id), doc.createTextNode(` ${u.name}`), el(doc, 'span', 'atk-cov-untapped-n', `${u.rules} rules`));
+      r.title = `${u.rules} public Sigma rules exist for ${u.id} ${u.name}; we don’t detect it on real traces yet.`;
+      untapped.append(r);
+    }
+    body.append(untapped);
+  }
+
+  // ── Matrix thumbnail → the full lab (visuals + raw scores live there) ─────
   const thumb = el(doc, 'button', 'atk-cov-thumb');
   thumb.type = 'button';
+  thumb.title = `Detection F1 ${pct1(sc.f1)} vs ${pct1(sc.bar)} target · ${sc.events.toLocaleString('en-US')} events / ${sc.rules.toLocaleString('en-US')} rules${tm.sensors != null ? ` · ${tm.sensors} log sources` : ''} — full detail in the lab`;
   thumb.setAttribute('aria-label', `Open the ATT&CK coverage lab — ${D.matrix.length} tactics, evidence per technique`);
-  thumb.append(miniMatrix(doc, D), el(doc, 'span', 'atk-cov-thumb-cta', 'ATT&CK matrix · open lab ▸'));
+  thumb.append(miniMatrix(doc, D), el(doc, 'span', 'atk-cov-thumb-cta', 'See the full ATT&CK matrix ▸'));
   if (onOpenLab) thumb.addEventListener('click', () => { try { onOpenLab(); } catch { /* lab not ready */ } });
   else thumb.disabled = true;
-  body.append(thumb, legend(doc, { active: false }));
+  body.append(thumb);
 
-  const actions = el(doc, 'div', 'atk-cov-actions');
-  if (onOpenLab) {
-    const open = el(doc, 'button', 'atk-cov-explain', 'open lab ▸');
-    open.type = 'button';
-    open.addEventListener('click', () => { try { onOpenLab(); } catch { /* lab not ready */ } });
-    actions.append(open);
-  }
   if (onExplain) {
-    const btn = el(doc, 'button', 'atk-cov-explain', 'explain gaps ▸');
+    const btn = el(doc, 'button', 'atk-cov-explain', 'explain the gaps ▸');
     btn.type = 'button';
     btn.title = 'Ask the grounded copilot to explain these detection gaps and what to fix first';
     btn.addEventListener('click', () => { try { onExplain(coverageGap(snapshot)); } catch { /* copilot not ready */ } });
-    actions.append(btn);
-  }
-  if (actions.childElementCount) body.append(actions);
-
-  const sub = el(doc, 'div', 'atk-cov-sub', `coverage surfaces vs MITRE ATT&CK ${snapshot.attack} — ${snapshot.enterprise.techniques} techniques · ${snapshot.enterprise.tactics} tactics`);
-  body.append(sub);
-  // Coverage meter list — one row per surface (name · bar · figure).
-  for (const s of snapshot.surfaces) {
-    const row = el(doc, 'div', 'atk-cov-row');
-    const name = el(doc, 'span', 'atk-cov-name', s.label);
-    const barWrap = el(doc, 'span', 'atk-cov-bar');
-    const fill = el(doc, 'span', 'atk-cov-fill');
-    fill.style.width = `${Math.max(2, s.pct)}%`;
-    fill.style.background = s.color;
-    barWrap.append(fill);
-    const val = el(doc, 'span', 'atk-cov-val', `${s.techniques} · ${s.pct}% · ${s.tactics}/${snapshot.enterprise.tactics} tac`);
-    row.append(name, barWrap, val);
-    row.title = s.note;
-    body.append(row);
-  }
-
-  // Command-corpus scorecard (detector scope — the scope its judge reports).
-  const sc = snapshot.scorecard;
-  const card = el(doc, 'div', 'atk-cov-score');
-  const pass = sc.f1 >= sc.bar;
-  card.append(
-    el(doc, 'span', 'atk-cov-score-h', 'COMMAND-CORPUS SCORECARD'),
-    el(doc, 'span', `atk-cov-badge ${pass ? 'ok' : 'below'}`, `F1 ${pct1(sc.f1)} / bar ${pct1(sc.bar)}`),
-  );
-  card.append(el(doc, 'div', 'atk-cov-score-detail',
-    `alert-P ${pct1(sc.alertPrecision)} · recall ${pct1(sc.recall)} · breadth ${sc.breadthDetected}/${sc.breadthCovered} (${pct1(sc.breadthDetected / sc.breadthCovered)}) · ${sc.events.toLocaleString('en-US')} events / ${sc.rules.toLocaleString('en-US')} rules`));
-  if (tm.captureRecall != null) {
-    card.append(el(doc, 'div', 'atk-cov-score-detail',
-      `real telemetry: ${pct1(tm.captureRecall)} capture detection (${tm.detected}/${tm.captures}) · ${tm.techDetected}/${tm.techLabeled} techniques · ${tm.sensors} log sources contributing · ${tm.rules.toLocaleString('en-US')} rules`));
-  }
-  body.append(card);
-
-  // Sigma detection depth — public SigmaHQ rules available vs what FANGS tests.
-  // Surfaces UNTAPPED DETECTION: techniques with ready-made rules not yet covered.
-  const sig = sigmaCoverage(matrixStats().techniques);
-  if (sig.potential) {
-    const sg = el(doc, 'div', 'atk-cov-sigma');
-    sg.append(
-      el(doc, 'span', 'atk-cov-sigma-h', 'SIGMA DEPTH · untapped detection'),
-      el(doc, 'span', `atk-cov-badge ${sig.maturity >= 50 ? 'ok' : 'below'}`, `${sig.maturity}% tapped · ${sig.tapped}/${sig.potential}`),
-    );
-    sg.append(el(doc, 'div', 'atk-cov-sigma-sub',
-      `${sig.untapped.length} technique${sig.untapped.length === 1 ? '' : 's'} have public SigmaHQ rules FANGS doesn't yet detect — ready-made coverage (corpus @${sig.corpus.commit})`));
-    for (const u of sig.untapped.slice(0, 6)) {
-      const row = el(doc, 'div', 'atk-cov-sigma-row');
-      row.append(
-        el(doc, 'span', 'atk-cov-sigma-id', u.id),
-        el(doc, 'span', 'atk-cov-sigma-name', u.name),
-        el(doc, 'span', 'atk-cov-sigma-n', `${u.rules} rules`),
-      );
-      row.title = `${u.rules} public Sigma rules tag ${u.id} ${u.name}; FANGS evidence tier ${u.tier} (not detected on real traces)`;
-      sg.append(row);
-    }
-    body.append(sg);
+    body.append(btn);
   }
 
   if (snapshot.drift.length) {
     const drift = el(doc, 'div', 'atk-cov-drift');
-    drift.append(el(doc, 'span', 'atk-cov-drift-h', `⚠ ATT&CK DRIFT · ${snapshot.drift.length}`));
+    drift.append(el(doc, 'span', 'atk-cov-drift-h', `⚠ ${snapshot.drift.length} technique${snapshot.drift.length === 1 ? '' : 's'} renamed in newer ATT&CK`));
     for (const d of snapshot.drift) drift.append(el(doc, 'span', 'atk-cov-drift-item', `${d.from} → ${d.to} (${d.name})`));
     body.append(drift);
   }
-  body.append(el(doc, 'div', 'atk-cov-src', `scored against ${snapshot.source} · tools/attack-eval`));
+  body.append(el(doc, 'div', 'atk-cov-src', `measured on real honeypot traces · scored against ${snapshot.source}`));
   wrap.append(head, body);
 
   // Collapse, remembered per viewer (best-effort; never throws).
