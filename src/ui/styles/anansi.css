@@ -1863,6 +1863,14 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-graph-focus-sub { font-size: 9px; color: #b9a97a; margin-bottom: 1px; }
 .recon-graph-focus-row { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); }
 .recon-graph-focus-row b { color: #ff6a6a; font-weight: 700; }
+/* STIX export control under the graph */
+.recon-graph-export { margin-top: 8px; }
+.recon-graph-stix {
+  font-family: var(--font-mono); font-size: 9px; letter-spacing: 0.06em; cursor: pointer;
+  color: #7fc2ff; background: transparent; border: 1px solid rgba(127, 194, 255, 0.4);
+  padding: 2px 8px; border-radius: 2px;
+}
+.recon-graph-stix:hover { background: rgba(127, 194, 255, 0.1); border-color: #7fc2ff; }
 /* incident cards */
 .recon-list { display: flex; flex-direction: column; gap: 6px; }
 .recon-card { border-left: 2px solid var(--conf, #d4af37); padding: 4px 2px 4px 7px; }

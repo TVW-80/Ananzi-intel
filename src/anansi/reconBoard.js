@@ -22,6 +22,7 @@ import {
 import { matrixStats } from './coverageLab.js';
 import { clusterCampaigns, campaignLabel } from '../data/campaignClustering.js';
 import { evidenceTrail, evidenceLabel } from '../data/provenance.js';
+import { toStixBundle } from '../data/stixExport.js';
 
 // Coverage Lab tiers that mean "you would MISS this technique" → blind spot.
 const BLIND_TIERS = new Set(['M', 'E', '-']);
@@ -242,6 +243,24 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   function rerenderGraph() { if (lastGraphEvents.length) renderGraph(lastGraphEvents); }
   function setGraphFocus(id) { graphFocus = (graphFocus === id) ? null : id; rerenderGraph(); }
 
+  // Export the current knowledge graph as a STIX 2.1 bundle — the standard CTI
+  // exchange format — so the picture can be handed to any threat-intel platform.
+  function downloadStix() {
+    try {
+      const g = buildKnowledgeGraph({ events: lastGraphEvents, coverage: matrixStats().techniques });
+      const bundle = toStixBundle(g);
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = doc.createElement('a');
+      a.href = url;
+      a.download = `fangs-stix-${new Date().toISOString().slice(0, 10)}.json`;
+      doc.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { /* export is best-effort; a blocked download must not break the board */ }
+  }
+
   function renderGraph(events) {
     const W = 360;
     const H = 240;
@@ -333,7 +352,14 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
       legend.append(blindKey);
     }
 
-    const children = [caption, s, legend];
+    const exportRow = el(doc, 'div', 'recon-graph-export');
+    const stixBtn = el(doc, 'button', 'recon-graph-stix', '⇩ export STIX 2.1 bundle');
+    stixBtn.type = 'button';
+    stixBtn.title = 'Download this knowledge graph as a STIX 2.1 bundle (TLP:CLEAR) for any threat-intel platform';
+    stixBtn.addEventListener('click', downloadStix);
+    exportRow.append(stixBtn);
+
+    const children = [caption, s, legend, exportRow];
     // When a node is focused, surface the blind spots reachable from it — the
     // signature "what connected to this would I miss?" query, inline.
     if (focused) {
