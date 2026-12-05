@@ -341,7 +341,7 @@ function createHud({ onReplay = null } = {}) {
   const head = el('div', 'attack-map-hud-head');
   const sitrepBtn = el('button', 'attack-map-brief-btn', 'SITREP');
   sitrepBtn.type = 'button';
-  sitrepBtn.title = 'Open the rolling plain-English dashboard: attacks and AI-security intel, explained simply';
+  sitrepBtn.title = 'Open the rolling simplified dashboard: attacks and AI-security intel, explained simply';
   sitrepBtn.setAttribute('aria-expanded', 'false');
   const reconBtn = el('button', 'attack-map-brief-btn', 'RECON');
   reconBtn.type = 'button';
@@ -349,7 +349,7 @@ function createHud({ onReplay = null } = {}) {
   reconBtn.setAttribute('aria-expanded', 'false');
   const brief = el('button', 'attack-map-brief-btn', 'BRIEF');
   brief.type = 'button';
-  brief.title = 'Open the briefing: every alert in plain English and technical terms, a map legend and source status';
+  brief.title = 'Open the briefing: every alert simplified and in technical terms, a map legend and source status';
   brief.setAttribute('aria-expanded', 'false');
   const boardBtn = el('button', 'attack-map-brief-btn', 'BOARD');
   boardBtn.type = 'button';
@@ -474,11 +474,11 @@ function createHud({ onReplay = null } = {}) {
     const f = focus || {};
     setAsk(true);
     if (f.kind === 'technique') {
-      copilot.ask(`In plain English, what is ${f.title || 'this ATT&CK technique'}, what does F.A.N.G.S's measured evidence say about detecting it, and what would close the gap? Use only the data.`, { technique: f });
+      copilot.ask(`In simplified terms, what is ${f.title || 'this ATT&CK technique'}, what does F.A.N.G.S's measured evidence say about detecting it, and what would close the gap? Use only the data.`, { technique: f });
     } else if (f.kind === 'coverage') {
-      copilot.ask('In plain English, explain these ATT&CK detection gaps and tell me what to fix first — only what the eval data supports.', { coverage: f });
+      copilot.ask('In simplified terms, explain these ATT&CK detection gaps and tell me what to fix first — only what the eval data supports.', { coverage: f });
     } else if (f.kind === 'alert') {
-      copilot.ask(`In plain English, explain this alert and what I should do about it, using only what the data supports: "${f.title || 'this alert'}".`, { alert: f });
+      copilot.ask(`In simplified terms, explain this alert and what I should do about it, using only what the data supports: "${f.title || 'this alert'}".`, { alert: f });
     } else {
       copilot.ask(`Explain this incident and what I should do next, using only what the data supports: "${f.title || 'this incident'}".`, { incident: f });
     }
@@ -588,7 +588,7 @@ function createHud({ onReplay = null } = {}) {
       if (onExplain) {
         const btn = el('button', 'attack-map-explain', 'explain ▸');
         btn.type = 'button';
-        btn.title = 'Ask the grounded copilot to explain this in plain English';
+        btn.title = 'Ask the grounded copilot to explain this simply';
         btn.addEventListener('click', () => { try { onExplain(); } catch { /* copilot not ready */ } });
         card.append(btn);
       }
@@ -657,7 +657,7 @@ function createHud({ onReplay = null } = {}) {
 
     const sections = [
       section('CYBER STABILITY', [stabEl]),
-      section('ALERTS — PLAIN ENGLISH + TECHNICAL', alerts.length ? alerts : [el('p', 'attack-map-plain', 'No alerts yet — add keys in POWER UP or wait for the next refresh.')]),
+      section('ALERTS — SIMPLIFIED + TECHNICAL', alerts.length ? alerts : [el('p', 'attack-map-plain', 'No alerts yet — add keys in POWER UP or wait for the next refresh.')]),
     ];
     if (exposure.length) sections.push(section('EXPOSED TO THE INTERNET (Shodan counts, free)', exposure));
     // TRENDS — the persistent attacker history (repeat offenders, worst networks,

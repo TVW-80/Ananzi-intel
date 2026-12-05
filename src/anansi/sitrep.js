@@ -177,9 +177,9 @@ export function createSitrep(doc = document, { fetchImpl = (...a) => globalThis.
   panel.id = 'attack-sitrep';
   panel.hidden = true;
   panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Plain-English situation report');
+  panel.setAttribute('aria-label', 'Simplified situation report');
   const head = el(doc, 'div', 'sitrep-head');
-  const title = el(doc, 'span', null, 'SITREP · what’s happening, in plain English');
+  const title = el(doc, 'span', null, 'SITREP · what’s happening, simplified');
   const close = el(doc, 'button', 'sitrep-close', '×');
   close.type = 'button';
   close.setAttribute('aria-label', 'Close SITREP');
