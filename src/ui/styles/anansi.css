@@ -1700,7 +1700,16 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .atk-cov.collapsed .atk-cov-toggle { transform: rotate(-90deg); }
 .atk-cov-title { font-size: 9px; letter-spacing: 0.12em; color: #f4cf5e; }
 .atk-cov-tally { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); white-space: nowrap; }
-.atk-cov-body { display: flex; flex-direction: column; gap: 4px; }
+.atk-cov-body {
+  display: flex; flex-direction: column; gap: 4px;
+  /* Keep the expanded dropdown inside its box: cap the height and scroll within,
+     rather than running off the bottom of the screen. */
+  max-height: 55vh; overflow-y: auto; overflow-x: hidden; padding-right: 4px;
+  overscroll-behavior: contain;
+}
+.atk-cov-body::-webkit-scrollbar { width: 7px; }
+.atk-cov-body::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.3); border-radius: 4px; }
+.atk-cov-body::-webkit-scrollbar-track { background: transparent; }
 .atk-cov-sub { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); }
 .atk-cov-row { display: grid; grid-template-columns: 116px 1fr auto; align-items: center; gap: 8px; }
 .atk-cov-name { font-size: 10px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1817,8 +1826,19 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-disclaimer { margin: 0; font-size: 8.5px; line-height: 1.35; color: var(--text-secondary); font-style: italic; }
 /* timeline + scrubber */
 .recon-timeline { display: flex; flex-direction: column; gap: 2px; }
-.recon-tl-bars { height: 28px; }
-.recon-tl-svg { width: 100%; height: 28px; display: block; }
+/* timeline as a scientific line chart: framed field, gridlines, line + markers */
+.recon-tl-bars {
+  height: 58px; border: 1px solid rgba(212, 175, 55, 0.22); border-radius: 2px;
+  background:
+    linear-gradient(rgba(212, 175, 55, 0.05) 1px, transparent 1px) 0 0 / 100% 14px,
+    rgba(10, 9, 8, 0.6);
+}
+.recon-tl-svg { width: 100%; height: 58px; display: block; }
+.recon-tl-grid { stroke: rgba(212, 175, 55, 0.14); stroke-width: 0.5; }
+.recon-tl-axis { fill: var(--text-secondary); font-family: var(--font-mono); font-size: 5px; opacity: 0.8; }
+.recon-tl-area { fill: rgba(244, 207, 94, 0.1); stroke: none; }
+.recon-tl-line { fill: none; stroke: #f4cf5e; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+.recon-tl-dot { fill: #f4cf5e; stroke: #0a0908; stroke-width: 0.5; }
 .recon-scrub { width: 100%; accent-color: #f4cf5e; height: 14px; }
 .recon-asof { font-family: var(--font-mono); font-size: 9px; color: var(--text-secondary); text-align: right; }
 .recon-asof.rewound { color: #ff8a1f; }
@@ -1833,9 +1853,20 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-campaign-row { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-secondary); }
 .recon-campaign-row b { color: #b07cff; font-weight: 700; }
 .recon-campaign-row-sub { color: var(--text-secondary); opacity: 0.8; }
-/* link graph */
-.recon-graph { border: 1px solid rgba(212, 175, 55, 0.18); border-radius: 2px; padding: 6px; }
-.recon-graph-svg { width: 100%; height: auto; display: block; }
+/* link graph — a framed plot panel with a faint scientific grid */
+.recon-graph {
+  border: 1px solid rgba(212, 175, 55, 0.28); border-radius: 2px; padding: 6px;
+  background: rgba(10, 9, 8, 0.55);
+}
+.recon-graph-svg {
+  width: 100%; height: auto; display: block;
+  /* faint grid behind the node-link web, like a plot field */
+  background-image:
+    linear-gradient(rgba(212, 175, 55, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(212, 175, 55, 0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+  border: 1px solid rgba(212, 175, 55, 0.12);
+}
 .recon-graph-caption { margin: 0 0 6px; font-size: 10px; line-height: 1.4; color: #b9a97a; }
 /* Node labels drawn in the SVG: a dark halo keeps them readable over lines/dots. */
 .recon-graph-label {
@@ -1845,6 +1876,9 @@ body:not(.ananzi-menu-open) #locale-picker { display: none !important; }
 .recon-graph-legend {
   display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px;
   font-size: 10px; color: #cbbd8f;
+  /* boxed legend, like the reference plot's legend */
+  border: 1px solid rgba(212, 175, 55, 0.22); border-radius: 2px;
+  padding: 5px 8px; background: rgba(10, 9, 8, 0.5);
 }
 .recon-graph-legend-item { display: inline-flex; align-items: center; gap: 5px; }
 .recon-graph-legend-dot {

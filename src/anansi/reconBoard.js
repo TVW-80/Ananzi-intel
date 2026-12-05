@@ -191,15 +191,35 @@ export function createReconBoard(doc = document, { now = () => Date.now(), onRep
   function renderTimeline() {
     const tl = buildTimeline(allEvents, { now: now() });
     span = { start: tl.start, end: tl.end };
-    const w = 100;
-    const h = 28;
-    const s = svg(doc, 'svg', { viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none', class: 'recon-tl-svg' });
-    const bw = w / tl.bins.length;
-    tl.bins.forEach((b, i) => {
-      const bh = tl.max ? (b.count / tl.max) * (h - 2) : 0;
-      if (bh <= 0) return;
-      s.append(svg(doc, 'rect', { x: (i * bw).toFixed(2), y: (h - bh).toFixed(2), width: Math.max(0.4, bw - 0.3).toFixed(2), height: bh.toFixed(2), fill: '#f4cf5e', opacity: 0.8 }));
-    });
+    // Scientific line chart (dark-adapted): framed field, gridlines, a smooth
+    // incident-rate line with markers, and a y-max label. Full width so its
+    // x-axis stays aligned with the scrubber below.
+    const W = 320;
+    const H = 58;
+    const padT = 7;
+    const padB = 8;
+    const s = svg(doc, 'svg', { viewBox: `0 0 ${W} ${H}`, class: 'recon-tl-svg', role: 'img', 'aria-label': `Incident rate over time, peak ${tl.max}` });
+    const n = tl.bins.length;
+    const max = tl.max || 1;
+    const x = (i) => (n <= 1 ? W / 2 : (i * W) / (n - 1));
+    const y = (v) => H - padB - (v / max) * (H - padT - padB);
+    // horizontal gridlines at 0, mid, max, with small count labels
+    for (const gv of [0, Math.round(max / 2), max]) {
+      s.append(svg(doc, 'line', { x1: 0, x2: W, y1: y(gv).toFixed(1), y2: y(gv).toFixed(1), class: 'recon-tl-grid' }));
+      const t = svg(doc, 'text', { x: 2, y: (y(gv) - 1.5).toFixed(1), class: 'recon-tl-axis' });
+      t.textContent = String(gv);
+      s.append(t);
+    }
+    const pts = tl.bins.map((b, i) => `${x(i).toFixed(1)} ${y(b.count).toFixed(1)}`);
+    if (pts.length) {
+      // soft area under the line, then the line, then markers — publication style
+      const area = `M${pts.map((p, i) => `${i ? 'L' : ''}${p}`).join(' ')} L${x(n - 1).toFixed(1)} ${y(0)} L${x(0).toFixed(1)} ${y(0)} Z`;
+      s.append(svg(doc, 'path', { d: area, class: 'recon-tl-area' }));
+      s.append(svg(doc, 'polyline', { points: pts.join(' '), class: 'recon-tl-line' }));
+      if (n <= 48) {
+        tl.bins.forEach((b, i) => s.append(svg(doc, 'circle', { cx: x(i).toFixed(1), cy: y(b.count).toFixed(1), r: 1.7, class: 'recon-tl-dot' })));
+      }
+    }
     tlSvgBox.replaceChildren(s);
   }
 
