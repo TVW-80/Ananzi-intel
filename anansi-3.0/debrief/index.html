@@ -163,6 +163,7 @@
   .figure figcaption { font-size: 11px; color: var(--text-dim); letter-spacing: 0.03em; margin-top: 9px; text-transform: uppercase; }
   .figure figcaption::before { content: "FIG — "; color: var(--red-bright); }
   .figure.portrait video { max-width: 380px; margin: 0 auto; }
+  .figure.portrait img { max-width: 380px; margin: 0 auto; display: block; }
   .figure.portrait figcaption { text-align: center; }
   .figrow { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 620px) { .figrow { grid-template-columns: 1fr; } }
@@ -261,8 +262,8 @@
 </header>
 
 <figure class="figure hero">
-  <video src="media/fangs-globe.mp4" poster="media/fangs-globe-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
-  <figcaption>F.A.N.G.S live over the globe — worldwide attack origins as glowing crosshairs; click one and it opens a full Diamond Model, ATT&amp;CK and kill-chain worksheet, with the victim named as the sensor that logged it (screen capture)</figcaption>
+  <img src="media/fangs-globe-poster.jpg" alt="F.A.N.G.S live over the globe — worldwide attack origins as glowing crosshairs">
+  <figcaption>F.A.N.G.S live over the globe — worldwide attack origins as glowing crosshairs; click one and it opens a full Diamond Model, ATT&amp;CK and kill-chain worksheet, with the victim named as the sensor that logged it (still from the live globe)</figcaption>
 </figure>
 
 <section id="brief">
@@ -363,8 +364,8 @@
     detection-coverage panel (§05); and the <b>BOARD</b> button opens the Trends Board (§05).</p>
   </div>
   <figure class="figure portrait">
-    <video src="media/brief.mp4" poster="media/brief-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
-    <figcaption>The BRIEF in motion — every alert in simplified and technical terms (FortiGuard, OTX, CISA KEV, PoC watch, CISA ICS…), beneath the live HUD: the attack counter, 48-hour attack types, hit industries, and the INTEL ticker</figcaption>
+    <img src="media/brief-poster.jpg" alt="The BRIEF — the alert feed in simplified and technical terms beneath the live HUD">
+    <figcaption>The BRIEF — every alert in simplified and technical terms (FortiGuard, OTX, CISA KEV, PoC watch, CISA ICS…), beneath the live HUD: the attack counter, 48-hour attack types, hit industries, and the INTEL ticker</figcaption>
   </figure>
 
   <div class="logentry">
@@ -395,8 +396,8 @@
   tier-one help-desk tech can read it at a glance. It stacks several live boards over a simplified
   card feed.</p>
   <figure class="figure portrait">
-    <video src="media/sitrep.mp4" poster="media/sitrep-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
-    <figcaption>The SITREP pane in motion — the stacked live boards (ATT&amp;CK HEAT, PATCH PRIORITY, SERVICE STATUS) over the rolling simplified card feed</figcaption>
+    <img src="media/sitrep-poster.jpg" alt="The SITREP pane — stacked live boards over the simplified card feed">
+    <figcaption>The SITREP pane — the stacked live boards (ATT&amp;CK HEAT, PATCH PRIORITY, SERVICE STATUS) over the rolling simplified card feed</figcaption>
   </figure>
   <ul class="debrief">
     <li><b>ATT&amp;CK HEAT</b> — a live MITRE ATT&amp;CK technique heat map; the techniques showing
