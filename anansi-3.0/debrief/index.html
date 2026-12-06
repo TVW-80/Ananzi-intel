@@ -166,6 +166,7 @@
   .figure.portrait figcaption { text-align: center; }
   .figrow { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
   @media (max-width: 620px) { .figrow { grid-template-columns: 1fr; } }
+  .shotgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 14px 0 6px; }
 
   table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; margin: 6px 0 0; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
@@ -261,7 +262,7 @@
 
 <figure class="figure hero">
   <video src="media/fangs-globe.mp4" poster="media/fangs-globe-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
-  <figcaption>F.A.N.G.S live — attack origins, arcs and the SITREP dashboard over the globe (screen capture)</figcaption>
+  <figcaption>F.A.N.G.S live over the globe — worldwide attack origins as glowing crosshairs; click one and it opens a full Diamond Model, ATT&amp;CK and kill-chain worksheet, with the victim named as the sensor that logged it (screen capture)</figcaption>
 </figure>
 
 <section id="brief">
@@ -270,7 +271,7 @@
   <p>Ananzi 3.0 is a private map of the world that runs in a web browser. Its OSINT side is a live
   CesiumJS 3D globe over Hampton Roads — aircraft, ships, weather, local news and public cameras —
   and its cyber side is <strong>F.A.N.G.S</strong> (Fast Adversary Network Graphing Suite): a live
-  "attack map" plus a dashboard that explains, in plain English, what's happening online right now.</p>
+  "attack map" plus a dashboard that explains, in simplified terms, what's happening online right now.</p>
   <p><strong>Ananzi is my own idea.</strong> The concept, the name, and the F.A.N.G.S cyber suite are
   mine; the photorealistic globe underneath it is <strong>God's Eye View</strong> by Bilawal Sidhu,
   which Ananzi is built on with full credit (see §09). The globe is the eye — Ananzi is what it's
@@ -287,11 +288,11 @@
       <tr><td>Visualization platform</td><td>CesiumJS 3D globe — <b>God's Eye View</b> base (Bilawal Sidhu), extended as Ananzi</td></tr>
       <tr><td>Backend</td><td>Vite provider-plugin — one cached, keyless <code>/api/*</code> proxy per feed</td></tr>
       <tr><td>F.A.N.G.S attack map</td><td>Worldwide attack origins, DDoS &amp; BGP arcs, malware C2 and phishing markers</td></tr>
-      <tr><td>SITREP</td><td>One pane of glass: ATT&amp;CK heat, patch priority, service status, password check, rolling cards</td></tr>
+      <tr><td>SITREP</td><td>One pane of glass: ATT&amp;CK heat, patch priority, service status, rolling cards</td></tr>
       <tr><td>RECON</td><td>Correlated incidents, kill-chain reconstruction, a scrubbable timeline that replays on the globe, link graph, case-file export</td></tr>
       <tr><td><b>TRENDS</b> (new)</td><td>Persistent attacker history — repeat offenders, 0–100 threat score, worst-networks ASN leaderboard, a full-screen SOC <b>Trends Board</b></td></tr>
       <tr><td><b>Exposure gaps</b> (new)</td><td>Live attacker techniques joined to the MITRE ATT&amp;CK detection harness — the techniques hitting you right now that your detectors would miss</td></tr>
-      <tr><td>Enrichment</td><td>ip-api geolocation, Cloudflare IP Intelligence, GreyNoise, Shodan InternetDB, VirusTotal, CrowdSec, Have I Been Pwned (k-anonymity)</td></tr>
+      <tr><td>Enrichment</td><td>ip-api geolocation, Cloudflare IP Intelligence, GreyNoise, Shodan InternetDB, VirusTotal, CrowdSec</td></tr>
       <tr><td>Frameworks</td><td>MITRE ATT&amp;CK · Diamond Model · Cyber Kill Chain · Pyramid of Pain · CySA+ confidence</td></tr>
       <tr><td>Resilience</td><td>Per-source degradation, last-good retained, disk-cached, ~9,000 automated tests, enforced module boundaries</td></tr>
       <tr><td>Cover identity</td><td>757 gold/red/black theme &amp; a Cyberpunk-2077-style SOC console mode, original Ananzi mark, TOP SECRET flavor (cosmetic)</td></tr>
@@ -305,7 +306,7 @@
   <p>F.A.N.G.S is the cyber layer: a live "pew-pew" attack map, like the ones on TV, plus a
   dashboard. The core design decision is an honest one — the map only draws a line when the feed
   actually names a victim. Every icon, dot and arc is clickable, and each popup explains itself
-  twice: plain English first, then the technical detail.</p>
+  twice: simplified first, then the technical detail.</p>
 
   <div class="logentry">
     <span class="tag">ENTRY 001 — ATTACK ORIGINS</span>
@@ -336,14 +337,18 @@
   </div>
   <div class="figrow">
     <figure class="figure">
-      <img src="media/shot-ddos.png" alt="Mexico to United States DDoS popup">
-      <figcaption>A DDoS arc with a real target — Mexico &rarr; United States, 1.49% of blocked traffic, mapped to ATT&amp;CK T1498 Network Denial of Service</figcaption>
+      <img src="media/shot-ddos.png" alt="China to United Kingdom web DDoS popup">
+      <figcaption>A DDoS arc with a real target — China &rarr; United Kingdom, 1.13% of blocked web-attack traffic, mapped to ATT&amp;CK T1498 Network Denial of Service</figcaption>
     </figure>
     <figure class="figure">
       <img src="media/shot-c2.png" alt="Command-and-control servers popup over the United States">
-      <figcaption>Malware command-and-control servers (QakBot, Emotet) from abuse.ch Feodo Tracker, with a Diamond Model for Command &amp; Control and a confidence read-out</figcaption>
+      <figcaption>Malware command-and-control servers (QakBot, Emotet) from abuse.ch ThreatFox, with a Diamond Model for Command &amp; Control and a confidence read-out</figcaption>
     </figure>
   </div>
+  <figure class="figure">
+    <img src="media/shot-victim.png" alt="Confirmed-victim popup — Target Israel, the receiving end of DDoS attacks">
+    <figcaption>The receiving end, named honestly — a confirmed victim (Israel, hit by 3 DDoS attacks). Every worksheet's VICTIM vertex names the sensor that logged the event (Local honeypot), never a generic "you"</figcaption>
+  </figure>
 
   <div class="logentry">
     <span class="tag">ENTRY 003 — CLICK-THROUGH</span>
@@ -354,24 +359,44 @@
     (how many vendors flag it). A heads-up display carries a running counter, a color key, a rotating
     readout (top source countries, most-attacked ports, hit industries, target countries, worldwide
     exposure) and a steady alert ticker from FortiGuard, AlienVault OTX, CISA and others. The
-    <b>BRIEF</b> button opens the full briefing; the new <b>BOARD</b> button opens the Trends Board
-    (§05).</p>
+    <b>BRIEF</b> button opens the full briefing; a <b>COVERAGE</b> button opens the at-a-glance
+    detection-coverage panel (§05); and the <b>BOARD</b> button opens the Trends Board (§05).</p>
   </div>
-  <figure class="figure">
-    <img src="media/shot-brief.png" alt="BRIEF panel: the alert feed in plain English and technical terms beneath the live HUD">
-    <figcaption>The BRIEF — every alert in plain English and technical terms (FortiGuard, OTX, CISA KEV, PoC watch, CISA ICS…), beneath the live HUD: the attack counter, 48-hour attack types, top source countries, and the INTEL ticker</figcaption>
+  <figure class="figure portrait">
+    <video src="media/brief.mp4" poster="media/brief-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
+    <figcaption>The BRIEF in motion — every alert in simplified and technical terms (FortiGuard, OTX, CISA KEV, PoC watch, CISA ICS…), beneath the live HUD: the attack counter, 48-hour attack types, hit industries, and the INTEL ticker</figcaption>
   </figure>
+
+  <div class="logentry">
+    <span class="tag">ENTRY 004 — THE RANGE</span>
+    <h3>The same two-voice worksheet, across every threat class</h3>
+    <p>Every marker opens the same honest worksheet — a <b>simplified</b> line, the technical detail, a
+    Diamond Model, the ATT&amp;CK technique and the kill-chain phase. A sample of what the live feeds
+    surface right now:</p>
+  </div>
+  <div class="shotgrid">
+    <figure class="figure"><img src="media/shot-cameras.png" alt="Exposed cameras popup (Mexico)"><figcaption>Exposed cameras (Mexico) — Shodan host/count on exposed webcam services; T1133 External Remote Services</figcaption></figure>
+    <figure class="figure"><img src="media/shot-phishing.png" alt="Phishing sites popup (Iran)"><figcaption>Phishing sites (Iran) — OpenPhish URLs spoofing Alibaba and Microsoft; T1566 Phishing</figcaption></figure>
+    <figure class="figure"><img src="media/shot-malware.png" alt="Malware control servers popup (United States)"><figcaption>Malware control servers (US) — abuse.ch ThreatFox C2 (Cobalt Strike, QakBot and more); Command &amp; Control</figcaption></figure>
+    <figure class="figure"><img src="media/shot-outage.png" alt="Internet outage popup (Northern Mariana Islands)"><figcaption>Internet outage (Northern Mariana Islands) — IODA outage score; T1498 Network Denial of Service, Impact</figcaption></figure>
+    <figure class="figure"><img src="media/shot-leak.png" alt="BGP route leak popup"><figcaption>BGP route leak (Open X Tecnologia, AS263444) — Cloudflare Radar valley-free violation; T1557 Adversary-in-the-Middle</figcaption></figure>
+    <figure class="figure"><img src="media/shot-ssh.png" alt="SSH break-in attempts popup (Thailand)"><figcaption>SSH break-in attempts (Thailand) — credential stuffing against sshd (TCP/22); on 3 independent blocklists</figcaption></figure>
+    <figure class="figure"><img src="media/shot-email.png" alt="Email-server attacks popup (Thailand)"><figcaption>Email-server attacks (Thailand) — SMTP AUTH brute force and open-relay probing; 59 AbuseIPDB reporters</figcaption></figure>
+    <figure class="figure"><img src="media/shot-phone.png" alt="Phone-system attacks popup (Bangladesh)"><figcaption>Phone-system attacks (Bangladesh) — SIP/VoIP scanning and REGISTER brute force (UDP/5060) for toll fraud</figcaption></figure>
+    <figure class="figure"><img src="media/shot-spam.png" alt="Spam bots popup (France)"><figcaption>Spam bots (France) — automated sign-up / comment spam and RFI attempts; 262 AbuseIPDB reporters</figcaption></figure>
+    <figure class="figure"><img src="media/shot-hijack.png" alt="BGP prefix hijack popup (GHOSTnet GmbH)"><figcaption>BGP prefix hijack (GHOSTnet GmbH) — a network claiming another&rsquo;s IP addresses, caught by Cloudflare Radar route monitors; T1557 Adversary-in-the-Middle</figcaption></figure>
+  </div>
 </section>
 
 <section id="sitrep">
   <div class="sec-tag">03 // DASHBOARD</div>
   <h2>SITREP — one pane of glass</h2>
   <p>Opening F.A.N.G.S opens the SITREP: all of the cyber data in one scrollable pane, written so a
-  tier-one help-desk tech can read it at a glance. It stacks several live boards over a plain-English
+  tier-one help-desk tech can read it at a glance. It stacks several live boards over a simplified
   card feed.</p>
   <figure class="figure portrait">
     <video src="media/sitrep.mp4" poster="media/sitrep-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
-    <figcaption>The SITREP pane in motion — the stacked live boards (ATT&amp;CK HEAT, PATCH PRIORITY, SERVICE STATUS, PASSWORD CHECK) over the rolling plain-English card feed</figcaption>
+    <figcaption>The SITREP pane in motion — the stacked live boards (ATT&amp;CK HEAT, PATCH PRIORITY, SERVICE STATUS) over the rolling simplified card feed</figcaption>
   </figure>
   <ul class="debrief">
     <li><b>ATT&amp;CK HEAT</b> — a live MITRE ATT&amp;CK technique heat map; the techniques showing
@@ -382,11 +407,8 @@
     <li><b>SERVICE STATUS</b> — the honest Downdetector. It reads a dozen providers' own
     statuspage.io feeds (Cloudflare, GitHub, Fastly, Discord, Zoom, Reddit, and more) — authoritative
     up / degraded / down, not crowd complaints.</li>
-    <li><b>PASSWORD CHECK</b> — a Have I Been Pwned "Pwned Passwords" tool. It SHA-1s the password in
-    your browser and sends only the first five hex characters (k-anonymity), so the password and its
-    full hash never leave the device.</li>
     <li><b>Rolling cards</b> — a steady feed fusing attack-map alerts, the cyber-news wire,
-    AI-security intel and newly exploited vulnerabilities into one plain-English stream.</li>
+    AI-security intel and newly exploited vulnerabilities into one simplified stream.</li>
   </ul>
   <p style="margin-top:14px;">Click any threat and a worksheet opens on it: the Diamond Model, its
   Cyber Kill Chain phase, its Pyramid-of-Pain level, and a Timeliness / Relevance / Accuracy
@@ -396,7 +418,7 @@
     <span class="tag">ENTRY 00A — WELCOME BACK</span>
     <h3>"Since you left" — a catch-up on what you missed</h3>
     <p>Step away and come back and F.A.N.G.S greets you with a <b>WELCOME BACK</b> panel: a short,
-    plain-English list of what changed since your last visit — new attack warnings on the map, fresh
+    simplified list of what changed since your last visit — new attack warnings on the map, fresh
     threat signals, BGP leaks and hijacks — each as a card you can read or dismiss, so you re-orient
     in seconds instead of scrolling the whole feed.</p>
   </div>
@@ -416,12 +438,16 @@
     <video src="media/recon.mp4" poster="media/recon-poster.jpg" autoplay muted loop playsinline controls preload="metadata"></video>
     <figcaption>RECON in motion — correlated incidents with reconstructed kill chains, the scrubbable timeline that replays on the globe, the link-analysis graph, and the RISING campaign row</figcaption>
   </figure>
+  <figure class="figure portrait">
+    <img src="media/shot-recon-graph.png" alt="RECON link-analysis graph with the sensor at the centre">
+    <figcaption>The link-analysis graph — adversaries, techniques, infrastructure and malware radiating from the sensor that observed them; a solid line is observed, a dashed line an assessed lead</figcaption>
+  </figure>
   <ul class="debrief">
     <li><b>Correlation</b> — signals are clustered by shared adversary + ATT&amp;CK tactic + time
     window into incidents, each with a reconstructed kill chain, the techniques seen, a
     Pyramid-of-Pain high-water mark, the infrastructure, and a confidence that <i>rises with
     corroboration</i> from independent sources.</li>
-    <li><b>Narrative</b> — a plain-English brief of the whole incident set at the top of the panel.</li>
+    <li><b>Narrative</b> — a simplified brief of the whole incident set at the top of the panel.</li>
     <li><b>Timeline replay on the globe</b> — a density strip with a draggable playhead. Rewind it
     and the globe hides the aggregate arcs and pulses country centroids for the signals reported
     <i>as of</i> that moment, growing as you scrub forward.</li>
@@ -478,6 +504,19 @@
   <p style="font-size:12px; color:var(--text-dim); letter-spacing:0.02em; margin:10px 0 0; border-left:2px solid var(--red); border-radius:0 8px 8px 0; background:rgba(200,30,30,0.05); padding:9px 12px;">
     <b style="color:var(--red-bright);">NOTE —</b> this capture is <b style="color:var(--gold-bright);">representative sample data, not a live feed</b>. The Trends Board itself is the real, shipping module; it was captured in a fresh session with an empty attacker-history store, so placeholder values stand in. In the running app it fills from live telemetry as refreshes accrue. The exposure-gap verdicts shown <em>are</em> drawn from the real ATT&amp;CK coverage matrix.
   </p>
+
+  <div class="logentry">
+    <span class="tag">ENTRY 005A — COVERAGE, AT A GLANCE</span>
+    <h3>A one-glance read on what you catch — its own HUD button</h3>
+    <p>A <b>COVERAGE</b> button on the HUD opens a plain read of F.A.N.G.S's own measured ATT&amp;CK
+    detection: the share of real logged attacks it catches, alert accuracy, techniques caught, and the
+    cheapest ready-made Sigma wins it hasn't switched on yet — every number in one line of simplified
+    English, with the deep Coverage Lab one click further in.</p>
+  </div>
+  <figure class="figure portrait">
+    <img src="media/coverage-panel.png" alt="COVERAGE panel — at-a-glance ATT&amp;CK detection coverage">
+    <figcaption>The COVERAGE panel — 76% of real logged attacks caught (STRONG), 26% alert accuracy, 25 of 32 techniques, and the top unused Sigma wins, in one simplified read</figcaption>
+  </figure>
 
   <div class="logentry">
     <span class="tag">ENTRY 006 — COVERAGE LAB</span>
