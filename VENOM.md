@@ -12,8 +12,8 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 | 1 | **ARSENAL**: CVEs fired at honeypots this week, ranked | ✅ engine + `/api/venom/arsenal` |
 | 2 | **Weaponization Clock**: disclosed → PoC → Exploit-DB → Nuclei → Metasploit → exploited → KEV → honeypot | ✅ (inside ARSENAL) |
 | 2a | **Evidence layer**: `schemaVersion`, explicit states, per-CVE timeline with provenance, "why it's hot", signal stack, provider health | ✅ |
-| 2b | Snapshot endpoint + history (week-over-week momentum) | next |
-| 2c | Nuclei repo-history ingestion | planned |
+| 2b | **Snapshot endpoint + history**: background refresh, stale-while-revalidate, week-over-week momentum, 30-day trend | ✅ |
+| 2c | Nuclei repo-history ingestion | next |
 | 2d | ARSENAL list + detail drawer UI | planned |
 | 2e | Story linker + research/news feeds (CVE-first) | planned (last: hardest) |
 | 3 | C2 Dossiers (+ C2 framework release watch, OpenSSF malicious packages) | planned |
@@ -37,6 +37,13 @@ Every response carries `schemaVersion`. Each ARSENAL entry adds:
 - `signals`: separate dimensions (observed pressure, weapon availability, confirmed exploitation, forecast pressure). There is deliberately no single blended score.
 
 Top level adds `observationWindow`, `health` (per feed: `fresh` / `delayed` / `down` / `partial` / `not_configured`, with last success, last attempt and error) and `dataQuality.partialResults`.
+
+## Snapshots and history (`server/providers/venom/history.js`)
+
+- The dev/preview server refreshes ARSENAL every 10 minutes in the background. Only the very first request waits for the feeds; after that the stored snapshot is served at once, and a refresh starts if it is old (`snapshot.builtAt`, `ageSeconds`, `refreshing`). `npm run build` never touches the network.
+- Each refresh with fresh honeypot data records world-wide per-CVE counts for the day in `.gev-cache/venom/arsenal-history.json` (gitignored, 120 days kept).
+- `momentum` compares this week's Mirage window with the one a week earlier: `rising` / `falling` (±25%), `steady`, `new`, `gone`, or `insufficient_history` until about 8 days are recorded. It never guesses a trend.
+- `trend` is 30 daily points; days with no record are `null`, not zero.
 
 ## `GET /api/venom/arsenal[?countries=US,CA]`
 

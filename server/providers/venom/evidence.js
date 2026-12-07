@@ -225,6 +225,19 @@ export function whyHot(entry, { now = Date.now(), recentDays = 14 } = {}) {
       'observed',
     );
   }
+  const mo = entry.momentum;
+  if (mo?.state === 'rising')
+    add(
+      'momentum',
+      `Rising: ${mo.current} attacker IPs this week vs ${mo.previous} the week before${Number.isFinite(mo.pct) ? ` (+${Math.round(mo.pct * 100)}%)` : ''}, world-wide`,
+      'observed',
+    );
+  else if (mo?.state === 'new')
+    add(
+      'momentum',
+      `New this week: not fired at honeypots in the window a week earlier`,
+      'observed',
+    );
   const fs = daysAgo(entry.honeypot?.firstSeen, now);
   if (fs !== null && fs <= 2)
     add(
@@ -307,6 +320,14 @@ export function signalStack(entry) {
       asns: entry?.asns?.length || 0,
     },
     weaponAvailability: { available: weapons, count: weapons.length },
+    momentum: entry?.momentum
+      ? {
+          state: entry.momentum.state,
+          change: entry.momentum.change ?? null,
+          pct: entry.momentum.pct ?? null,
+          scope: entry.momentum.scope || 'world',
+        }
+      : null,
     confirmedExploitation: {
       kev: Boolean(entry?.kev?.listed),
       reported: Boolean(entry?.vulncheck?.listed),

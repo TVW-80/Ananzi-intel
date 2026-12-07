@@ -80,9 +80,15 @@ test('a dead honeypot feed after a good one serves the last good data as stale',
   assert.equal((await svc.get()).status, 'ok');
   mirageUp = false;
   t += 2 * 3_600_000;
+  // an old snapshot is served at once while the refresh runs in the background
+  const quick = await svc.get();
+  assert.equal(quick.status, 'ok');
+  assert.equal(quick.snapshot.refreshing, true);
+  await svc.refresh();
   const body = await svc.get();
   assert.equal(body.status, 'stale');
   assert.equal(body.entries.length, 2);
+  assert.equal(body.snapshot.refreshing, false);
 });
 
 test('GitHub lookups are budgeted per refresh and cached', async () => {
@@ -172,4 +178,30 @@ test('KEV down: entry not in KEV reads "error", not "not in KEV"', async () => {
   const tl = Object.fromEntries(body.entries[0].timeline.map((t) => [t.id, t]));
   assert.equal(tl.kev.state, 'error');
   assert.equal(body.health.feeds.kev.health, 'down');
+});
+
+test('history: momentum needs a week of memory, then compares windows', async () => {
+  const { createArsenalHistory } = await import('./history.js');
+  let t = Date.parse('2026-11-30T12:00:00Z');
+  const files = new Map();
+  const mkHist = () => createArsenalHistory({ path: 'h.json', now: () => t, readFile: (p) => files.get(p) || '', writeFile: (p, v) => files.set(p, v) });
+  let csv = CSV;
+  const routes = [['offseq.com', () => csv], ...ROUTES.slice(1)];
+  const svc1 = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => t, history: mkHist() });
+  const first = await svc1.get();
+  assert.equal(first.entries[0].momentum.state, 'insufficient_history');
+  assert.equal(first.snapshot.historyDays, 1);
+  // a week later, with more shooters; history survives a restart via the file
+  t += 7 * 86_400_000;
+  csv = CSV + '\n3.3.3.30,1,X,DE,2026-12-06T00:00:00Z,2026-12-07T00:00:00Z,https,web-exploit,CVE-2024-3400,true,T1190,1,1,5,60';
+  const svc2 = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => t, history: mkHist() });
+  const body = await svc2.get();
+  const m = body.entries[0].momentum;
+  assert.equal(m.state, 'rising');
+  assert.equal(m.current, 3);
+  assert.equal(m.previous, 2);
+  assert.equal(m.scope, 'world');
+  assert.ok(body.entries[0].whyHot.some((r) => r.signal === 'momentum'));
+  assert.equal(body.entries[0].trend.length, 30);
+  assert.equal(body.entries[0].trend.at(-1).shooters, 3);
 });

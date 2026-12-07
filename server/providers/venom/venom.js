@@ -37,6 +37,9 @@ import {
   signalStack,
   providerHealth,
 } from './evidence.js';
+import { createArsenalHistory } from './history.js';
+import fs from 'node:fs';
+import nodePath from 'node:path';
 
 const USER_AGENT = 'Ananzi-VENOM/0.1 (+https://github.com/TVW-80/Ananzi-intel)';
 const TIMEOUT_MS = 15_000;
@@ -104,6 +107,7 @@ export function createVenomService({
   fetchImpl = (...a) => fetch(...a),
   envSource = process.env,
   clock = Date.now,
+  history = null,
 } = {}) {
   const env = (n) => String(envSource[n] || '').trim();
   const feeds = new Map(); // id -> { at, value, status, error }
@@ -261,7 +265,16 @@ export function createVenomService({
 
     const rows = mirage.value || [];
     // Enrich the CVEs in the world-wide ranking first (most-fired first).
-    const ranked = buildArsenal({ mirage: rows, limit: 200 }).map((e) => e.cve);
+    const world = buildArsenal({ mirage: rows, limit: 200 });
+    const ranked = world.map((e) => e.cve);
+    // Only fresh honeypot data goes into history: a stale repeat is not a new day.
+    if (history && mirage.status === 'ok' && rows.length) {
+      try {
+        history.record(world);
+      } catch (err) {
+        errors.push(`history: ${err.message}`);
+      }
+    }
     const budget = env('GITHUB_TOKEN')
       ? LOOKUPS_PER_REFRESH.token
       : LOOKUPS_PER_REFRESH.keyless;
@@ -454,6 +467,13 @@ export function createVenomService({
       Object.entries(base.feeds).map(([id, f]) => [id, f.status]),
     );
     for (const e of entries) {
+      e.momentum = {
+        scope: 'world',
+        ...(history
+          ? history.momentum(e.cve)
+          : { state: 'insufficient_history', historyDays: 0 }),
+      };
+      e.trend = history ? history.series(e.cve, 30) : [];
       e.timeline = buildTimeline(e, feedStates, CLOCK_MILESTONES);
       e.whyHot = whyHot(e, { now });
       e.signals = signalStack(e);
@@ -501,25 +521,50 @@ export function createVenomService({
   }
 
   return {
+    /** Rebuild the snapshot from the feeds (one at a time). */
+    refresh() {
+      inflight ??= build()
+        .then((base) => {
+          snapshot = { at: clock(), base };
+        })
+        .finally(() => {
+          inflight = null;
+        });
+      return inflight;
+    },
+    /**
+     * Read the snapshot. Only the very first request waits for the feeds;
+     * after that an old snapshot is served at once while a refresh runs in
+     * the background (stale-while-revalidate).
+     */
     async get({ countries = null } = {}) {
-      if (!snapshot || clock() - snapshot.at >= TTL.snapshot) {
-        inflight ??= build()
-          .then((base) => {
-            snapshot = { at: clock(), base };
-          })
-          .finally(() => {
-            inflight = null;
-          });
-        await inflight;
-      }
-      return render(snapshot.base, countries);
+      if (!snapshot) await this.refresh();
+      else if (clock() - snapshot.at >= TTL.snapshot)
+        this.refresh().catch(() => {});
+      const body = render(snapshot.base, countries);
+      body.snapshot = {
+        builtAt: new Date(snapshot.at).toISOString(),
+        ageSeconds: Math.max(0, Math.round((clock() - snapshot.at) / 1000)),
+        refreshing: Boolean(inflight),
+        historyDays: history ? history.days().length : 0,
+      };
+      return body;
+    },
+    /** Warm the snapshot and keep it fresh without waiting for requests. */
+    start() {
+      this.refresh().catch(() => {});
+      const t = setInterval(() => this.refresh().catch(() => {}), TTL.snapshot);
+      t.unref?.();
+      return () => clearInterval(t);
     },
   };
 }
 
 export function createVenomMiddleware(options) {
   const service = createVenomService(options);
-  return async function venomMiddleware(req, res) {
+  venomMiddleware.start = () => service.start();
+  return venomMiddleware;
+  async function venomMiddleware(req, res) {
     const send = (status, body) => {
       if (res.headersSent) return;
       res.writeHead(status, {
@@ -542,18 +587,41 @@ export function createVenomMiddleware(options) {
     } catch (err) {
       return send(500, { error: `venom error: ${err?.message || err}` });
     }
-  };
+  }
+}
+
+/** File-backed ARSENAL history under the (gitignored) .gev-cache folder. */
+export function defaultArsenalHistory(
+  dir = nodePath.join(process.cwd(), '.gev-cache', 'venom'),
+) {
+  return createArsenalHistory({
+    path: nodePath.join(dir, 'arsenal-history.json'),
+    readFile: (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''),
+    writeFile: (p, txt) => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(`${p}.tmp`, txt);
+      fs.renameSync(`${p}.tmp`, p);
+    },
+  });
 }
 
 export function venomProxy() {
-  const middleware = createVenomMiddleware();
+  const middleware = createVenomMiddleware({
+    history: defaultArsenalHistory(),
+  });
+  let stop = null;
+  const startOnce = () => {
+    stop ??= middleware.start();
+  };
   return {
     name: 'ananzi-venom',
     configureServer(server) {
       server.middlewares.use('/api/venom', middleware);
+      startOnce();
     },
     configurePreviewServer(server) {
       server.middlewares.use('/api/venom', middleware);
+      startOnce();
     },
   };
 }
