@@ -82,7 +82,7 @@ test('weaponizationClock orders known milestones and lists unknowns honestly', (
   const c = weaponizationClock({ disclosed: '2024-04-12', pocFirst: '2024-04-16', kevAdded: '2024-04-12', honeypotFirst: '2026-12-01T04:00:00Z', pocChecked: true });
   assert.deepEqual(c.steps.map((s) => [s.id, s.day]), [['disclosed', 0], ['kev', 0], ['poc', 4], ['honeypot', 963]]);
   assert.equal(c.daysToPoc, 4);
-  assert.deepEqual(c.unknown.map((u) => u.id), ['vulncheck']);
+  assert.deepEqual(c.unknown.map((u) => u.id), ['exploitdb', 'nuclei', 'metasploit', 'vulncheck']);
   assert.equal(c.honeypotIsWindowBound, true);
 
   const none = weaponizationClock({ honeypotFirst: '2026-12-01T00:00:00Z' });
@@ -129,5 +129,94 @@ test('arsenalSummary counts in-use CVEs, KEV, ransomware, PoCs and exploit shoot
   const kev = kevIndex({ vulnerabilities: [{ cveID: 'CVE-2024-3400', dateAdded: '2024-04-12', knownRansomwareCampaignUse: 'Known' }] });
   const poc = new Map([['CVE-2024-6387', { checked: true, count: 1, firstCreated: '2026-12-05', top: [] }]]);
   const s = arsenalSummary(buildArsenal({ mirage, kev, poc }), { now: NOW, mirage });
-  assert.deepEqual(s, { cvesInUse: 3, kevInUse: 1, ransomwareInUse: 1, withPublicPoc: 1, newlyArmed: 1, shooters: 3 });
+  assert.deepEqual(s, { cvesInUse: 3, kevInUse: 1, ransomwareInUse: 1, withPublicPoc: 1, withExploitDb: 0, withNucleiTemplate: 0, withMetasploitModule: 0, newlyArmed: 1, shooters: 3 });
+});
+
+// ── milestone sources ──────────────────────────────────────────────────────
+import { parseCsv, exploitdbIndex, nucleiIndex, metasploitIndex, firstCommitDate, milestoneFor } from './arsenal.js';
+
+test('parseCsv handles quotes, escaped quotes, embedded commas and newlines', () => {
+  const rows = parseCsv('a,b,c\r\n1,"x, ""y""",3\n2,"multi\nline",4\n');
+  assert.deepEqual(rows, [['a', 'b', 'c'], ['1', 'x, "y"', '3'], ['2', 'multi\nline', '4']]);
+});
+
+test('exploitdbIndex maps CVE codes to earliest entry, by header name', () => {
+  const csv = [
+    'id,file,description,date_published,author,type,platform,port,date_added,date_updated,verified,codes,tags,aliases,screenshot_url,application_url,source_url',
+    '51234,exploits/x.py,"Palo Alto PAN-OS 11 - RCE, unauthenticated",2024-04-19,someone,remote,hardware,443,2024-04-19,2024-04-19,1,CVE-2024-3400,,,,,',
+    '51199,exploits/y.py,PAN-OS earlier,2024-04-17,other,webapps,hardware,,2024-04-17,2024-04-17,0,CVE-2024-3400;OSVDB-1,,,,,',
+    '50000,exploits/z.txt,Log4j,2021-12-14,a,remote,java,,2021-12-14,2021-12-14,1,CVE-2021-44228;CVE-2021-45046,,,,,',
+  ].join('\n');
+  const m = exploitdbIndex(csv);
+  assert.equal(m.get('CVE-2024-3400').date, '2024-04-17');
+  assert.equal(m.get('CVE-2024-3400').count, 2);
+  assert.equal(m.get('CVE-2024-3400').items[0].description, 'Palo Alto PAN-OS 11 - RCE, unauthenticated');
+  assert.equal(m.get('CVE-2021-45046').count, 1, 'every CVE in codes is indexed');
+  assert.equal(exploitdbIndex('totally,different\n1,2').size, 0, 'unknown layout → nothing, not a guess');
+});
+
+test('nucleiIndex reads the JSON-lines CVE index (as published upstream)', () => {
+  const text = [
+    '{"ID":"CVE-2024-3400","Info":{"Name":"PAN-OS GlobalProtect - Command Injection","Severity":"critical"},"file_path":"http/cves/2024/CVE-2024-3400.yaml"}',
+    'not json',
+    '{"ID":"cve-2021-44228","Info":{"Name":"Log4j","Severity":"Critical"},"file_path":"http/cves/2021/CVE-2021-44228.yaml"}',
+  ].join('\n');
+  const m = nucleiIndex(text);
+  assert.equal(m.size, 2);
+  assert.equal(m.get('CVE-2024-3400').path, 'http/cves/2024/CVE-2024-3400.yaml');
+  assert.equal(m.get('CVE-2021-44228').severity, 'critical');
+});
+
+test('metasploitIndex reads module metadata; exploits sort before auxiliary', () => {
+  const m = metasploitIndex({
+    aux: { fullname: 'auxiliary/scanner/http/log4shell_scanner', name: 'Log4Shell scanner', type: 'auxiliary', rank: 300, path: '/modules/auxiliary/scanner/http/log4shell_scanner.rb', references: ['CVE-2021-44228', 'URL-x'] },
+    exp: { fullname: 'exploit/multi/http/log4shell_header_injection', name: 'Log4Shell HTTP Header Injection', type: 'exploit', rank: 600, check: true, path: '/modules/exploits/multi/http/log4shell_header_injection.rb', references: ['CVE-2021-44228'] },
+    none: { fullname: 'post/x', references: ['OSVDB-1'] },
+  });
+  const list = m.get('CVE-2021-44228');
+  assert.equal(list.length, 2);
+  assert.equal(list[0].type, 'exploit');
+  assert.equal(list[0].rank, 'excellent');
+  assert.equal(list[0].path, 'modules/exploits/multi/http/log4shell_header_injection.rb');
+  assert.equal(m.size, 1);
+});
+
+test('firstCommitDate takes the oldest commit', () => {
+  assert.equal(firstCommitDate([{ commit: { author: { date: '2024-05-01T00:00:00Z' } } }, { commit: { author: { date: '2024-04-16T09:00:00Z' } } }]), '2024-04-16');
+  assert.equal(firstCommitDate({ message: 'rate limited' }), '');
+});
+
+test('milestoneFor: unknown when not loaded, absent when missing, undated when date pending', () => {
+  assert.equal(milestoneFor(null, 'CVE-1999-0001').status, 'unknown');
+  const idx = new Map([['CVE-2024-3400', { path: 'x' }]]);
+  assert.equal(milestoneFor(idx, 'CVE-2024-9999').status, 'absent');
+  assert.deepEqual([milestoneFor(idx, 'CVE-2024-3400').status, milestoneFor(idx, 'CVE-2024-3400').date], ['present', '']);
+  assert.equal(milestoneFor(idx, 'CVE-2024-3400', { dates: new Map([['CVE-2024-3400', '2024-04-17T00:00:00Z']]) }).date, '2024-04-17');
+});
+
+test('full clock: Exploit-DB, Nuclei and Metasploit slot in; undated and absent are reported, not invented', () => {
+  const mirage = parseMirage(MIRAGE_CSV);
+  const list = buildArsenal({
+    mirage,
+    disclosure: new Map([['CVE-2024-3400', '2024-04-12']]),
+    poc: new Map([['CVE-2024-3400', { checked: true, count: 3, firstCreated: '2024-04-16', top: [] }]]),
+    kev: kevIndex({ vulnerabilities: [{ cveID: 'CVE-2024-3400', dateAdded: '2024-04-12' }] }),
+    exploitdb: new Map([['CVE-2024-3400', { date: '2024-04-17', count: 1, items: [] }]]),
+    nuclei: new Map([['CVE-2024-3400', { path: 'http/cves/2024/CVE-2024-3400.yaml', severity: 'critical' }], ['CVE-2021-44228', { path: 'p' }]]),
+    nucleiDates: new Map([['CVE-2024-3400', '2024-04-16']]),
+    metasploit: new Map([['CVE-2024-3400', [{ fullname: 'exploit/linux/http/panos_telemetry_cmd_exec', type: 'exploit', rank: 'excellent', path: 'modules/exploits/linux/http/panos_telemetry_cmd_exec.rb' }]]]),
+    metasploitDates: new Map([['CVE-2024-3400', '2024-04-17']]),
+  });
+  const pan = list.find((e) => e.cve === 'CVE-2024-3400');
+  assert.deepEqual(pan.clock.steps.map((s) => s.id), ['disclosed', 'kev', 'poc', 'nuclei', 'exploitdb', 'metasploit', 'honeypot']);
+  assert.equal(pan.clock.daysToNuclei, 4);
+  assert.equal(pan.clock.daysToMetasploit, 5);
+  assert.equal(pan.armed, true);
+  assert.ok(pan.clock.nucleiToHoneypotDays > 0);
+
+  const log4 = list.find((e) => e.cve === 'CVE-2021-44228');
+  assert.equal(log4.nuclei.status, 'present');
+  assert.ok(log4.clock.undated.some((u) => u.id === 'nuclei'), 'template exists but commit date pending → undated');
+  assert.ok(log4.clock.absent.some((u) => u.id === 'metasploit'), 'checked index, no module → absent');
+  assert.ok(log4.clock.absent.some((u) => u.id === 'exploitdb'));
 });

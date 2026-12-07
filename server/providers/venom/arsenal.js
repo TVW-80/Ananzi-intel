@@ -147,61 +147,280 @@ const top = (m, n) =>
 /**
  * The weaponization clock for one CVE: every dated milestone we actually have,
  * in order, with days since disclosure (or since the earliest known milestone
- * when disclosure is unknown). Missing milestones are listed, not invented.
+ * when disclosure is unknown). Nothing is invented:
+ *   steps    dated milestones
+ *   undated  present in a source, but its date isn't known yet (e.g. commit lookup pending)
+ *   absent   checked, and the source has no entry ("no Metasploit module as of today")
+ *   unknown  not checked (source unavailable / not yet looked up)
  */
+const CLOCK_MILESTONES = Object.freeze([
+  ['disclosed', 'Publicly disclosed', 'GitHub Security Advisory'],
+  ['poc', 'First public PoC repo', 'GitHub search'],
+  ['exploitdb', 'Exploit-DB entry published', 'Exploit-DB'],
+  [
+    'nuclei',
+    'Nuclei template landed (mass scanning)',
+    'ProjectDiscovery nuclei-templates',
+  ],
+  [
+    'metasploit',
+    'Metasploit module added (point-and-click)',
+    'Rapid7 metasploit-framework',
+  ],
+  ['vulncheck', 'Exploitation reported', 'VulnCheck KEV'],
+  ['kev', 'Added to CISA KEV', 'CISA KEV'],
+  ['honeypot', 'Seen firing at honeypots', 'OffSeq Mirage (7-day window)'],
+]);
+
+/** A milestone input: a date string (legacy) or { status: 'present'|'absent'|'unknown', date }. */
+function milestone(v, checkedFlag) {
+  if (v && typeof v === 'object')
+    return { status: v.status || 'unknown', date: isoDay(v.date) };
+  const d = isoDay(v);
+  if (d) return { status: 'present', date: d };
+  return { status: checkedFlag ? 'absent' : 'unknown', date: '' };
+}
+
 export function weaponizationClock({
   disclosed = '',
   pocFirst = '',
+  pocChecked = false,
+  exploitdb,
+  nuclei,
+  metasploit,
   kevAdded = '',
   vulncheckAdded = '',
   honeypotFirst = '',
-  pocChecked = false,
 } = {}) {
-  const raw = [
-    ['disclosed', 'Publicly disclosed', 'GitHub Security Advisory', disclosed],
-    ['poc', 'First public PoC repo', 'GitHub search', pocFirst],
-    ['vulncheck', 'Exploitation reported', 'VulnCheck KEV', vulncheckAdded],
-    ['kev', 'Added to CISA KEV', 'CISA KEV', kevAdded],
-    [
-      'honeypot',
-      'Seen firing at honeypots',
-      'OffSeq Mirage (7-day window)',
-      isoDay(honeypotFirst),
-    ],
-  ];
-  const known = raw
-    .filter(([, , , d]) => isoDay(d))
-    .map(([id, label, source, d]) => ({ id, label, source, date: isoDay(d) }));
+  const inputs = {
+    disclosed: milestone(disclosed, false),
+    poc: milestone(pocFirst, pocChecked),
+    exploitdb: milestone(exploitdb, false),
+    nuclei: milestone(nuclei, false),
+    metasploit: milestone(metasploit, false),
+    vulncheck: milestone(vulncheckAdded, false),
+    kev: milestone(kevAdded, false),
+    honeypot: milestone(honeypotFirst, false),
+  };
+  const order = (id) => CLOCK_MILESTONES.findIndex((m) => m[0] === id);
+  const known = [];
+  const undated = [];
+  const absent = [];
+  const unknown = [];
+  for (const [id, label, source] of CLOCK_MILESTONES) {
+    const m = inputs[id];
+    if (m.date) known.push({ id, label, source, date: m.date });
+    else if (m.status === 'present') undated.push({ id, label, source });
+    else if (m.status === 'absent') absent.push({ id, label, source });
+    else unknown.push({ id, label, source });
+  }
   known.sort(
-    (a, b) =>
-      a.date.localeCompare(b.date) ||
-      raw.findIndex((r) => r[0] === a.id) - raw.findIndex((r) => r[0] === b.id),
+    (a, b) => a.date.localeCompare(b.date) || order(a.id) - order(b.id),
   );
   const anchor = known.find((s) => s.id === 'disclosed') || known[0];
   const steps = known.map((s) => ({
     ...s,
     day: anchor ? Math.round((dayMs(s.date) - dayMs(anchor.date)) / DAY_MS) : 0,
   }));
-  const unknown = raw
-    .filter(([id, , , d]) => !isoDay(d) && !(id === 'poc' && pocChecked))
-    .map(([id, label, source]) => ({ id, label, source }));
-  const noPoc = pocChecked && !pocFirst;
-  const pocStep = steps.find((s) => s.id === 'poc');
   const disc = steps.find((s) => s.id === 'disclosed');
+  const dayOf = (id) =>
+    disc && steps.find((s) => s.id === id)
+      ? steps.find((s) => s.id === id).day
+      : null;
   return {
     anchor: anchor ? { id: anchor.id, date: anchor.date } : null,
     steps,
+    undated,
+    absent,
     unknown,
-    noPublicPoc: noPoc,
-    // headline durations, only when both ends are known
-    daysToPoc: disc && pocStep ? pocStep.day : null,
-    daysToHoneypot:
-      disc && steps.find((s) => s.id === 'honeypot')
-        ? steps.find((s) => s.id === 'honeypot').day
+    noPublicPoc: inputs.poc.status === 'absent',
+    daysToPoc: dayOf('poc'),
+    daysToNuclei: dayOf('nuclei'),
+    daysToMetasploit: dayOf('metasploit'),
+    daysToHoneypot: dayOf('honeypot'),
+    // Nuclei landed → honeypot hits: a LEAD (temporal coincidence), not proof of cause.
+    nucleiToHoneypotDays:
+      inputs.nuclei.date && inputs.honeypot.date
+        ? Math.round(
+            (dayMs(inputs.honeypot.date) - dayMs(inputs.nuclei.date)) / DAY_MS,
+          )
         : null,
     // the honeypot step is bounded by Mirage's rolling window, so it is "no later than"
     honeypotIsWindowBound: steps.some((s) => s.id === 'honeypot'),
   };
+}
+
+// ── Milestone sources: Exploit-DB, Nuclei, Metasploit (pure parsers) ─────────
+
+/** RFC 4180 CSV → array of rows (quoted fields, "" escapes, newlines inside quotes). */
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let q = false;
+  const s = String(text ?? '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '"') {
+        if (s[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else q = false;
+      } else field += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') {
+      row.push(field);
+      field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
+    } else field += c;
+  }
+  if (field !== '' || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+const cvesIn = (text) => [
+  ...new Set(
+    String(text ?? '')
+      .toUpperCase()
+      .match(/CVE-\d{4}-\d{4,7}/g) || [],
+  ),
+];
+
+/**
+ * Exploit-DB files_exploits.csv → Map(CVE → { date, count, items }). Columns are
+ * located by header name (id, description, date_published, type, platform,
+ * verified, codes), so a reordered upstream file still parses.
+ */
+export function exploitdbIndex(csvText) {
+  const rows = parseCsv(csvText);
+  const m = new Map();
+  if (!rows.length) return m;
+  const h = rows[0].map((x) => x.trim().toLowerCase());
+  const col = (name) => h.indexOf(name);
+  const ci = {
+    id: col('id'),
+    desc: col('description'),
+    date: col('date_published'),
+    type: col('type'),
+    platform: col('platform'),
+    verified: col('verified'),
+    codes: col('codes'),
+  };
+  if (ci.codes < 0 || ci.id < 0) return m; // unknown layout: report nothing rather than guess
+  for (const r of rows.slice(1)) {
+    for (const cve of cvesIn(r[ci.codes])) {
+      const item = {
+        id: str(r[ci.id]),
+        description: str(r[ci.desc]),
+        date: isoDay(r[ci.date]),
+        type: str(r[ci.type]),
+        platform: str(r[ci.platform]),
+        verified: str(r[ci.verified]) === '1',
+        url: `https://www.exploit-db.com/exploits/${str(r[ci.id])}`,
+      };
+      const e = m.get(cve) || { date: '', count: 0, items: [] };
+      e.count += 1;
+      if (item.date && (!e.date || item.date < e.date)) e.date = item.date;
+      if (e.items.length < 3) e.items.push(item);
+      m.set(cve, e);
+    }
+  }
+  return m;
+}
+
+/** nuclei-templates cves.json (JSON lines) → Map(CVE → { name, severity, path }). No dates in this file. */
+export function nucleiIndex(text) {
+  const m = new Map();
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    let j;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const cve = str(j?.ID).toUpperCase();
+    if (!CVE_RE.test(cve) || m.has(cve)) continue;
+    m.set(cve, {
+      name: str(j?.Info?.Name),
+      severity: str(j?.Info?.Severity).toLowerCase(),
+      path: str(j?.file_path),
+    });
+  }
+  return m;
+}
+
+const MSF_RANKS = Object.freeze({
+  600: 'excellent',
+  500: 'great',
+  400: 'good',
+  300: 'normal',
+  200: 'average',
+  100: 'low',
+  0: 'manual',
+});
+
+/** metasploit-framework db/modules_metadata_base.json → Map(CVE → modules[]). Exploits first. */
+export function metasploitIndex(json) {
+  const m = new Map();
+  for (const mod of Object.values(
+    json && typeof json === 'object' ? json : {},
+  )) {
+    const refs = Array.isArray(mod?.references) ? mod.references : [];
+    for (const cve of cvesIn(
+      refs.filter((r) => /^CVE-/i.test(str(r))).join(' '),
+    )) {
+      const list = m.get(cve) || [];
+      list.push({
+        fullname: str(mod.fullname),
+        name: str(mod.name),
+        type: str(mod.type),
+        rank: MSF_RANKS[mod.rank] || '',
+        path: str(mod.path).replace(/^\//, ''),
+        check: Boolean(mod.check),
+      });
+      m.set(cve, list);
+    }
+  }
+  for (const list of m.values())
+    list.sort(
+      (a, b) =>
+        (a.type === 'exploit' ? 0 : 1) - (b.type === 'exploit' ? 0 : 1) ||
+        a.fullname.localeCompare(b.fullname),
+    );
+  return m;
+}
+
+/** GitHub commits?path=… (newest first) → day the file was first committed, or ''. */
+export function firstCommitDate(payload) {
+  const days = (Array.isArray(payload) ? payload : [])
+    .map((c) => isoDay(c?.commit?.author?.date || c?.commit?.committer?.date))
+    .filter(Boolean)
+    .sort();
+  return days[0] || '';
+}
+
+/**
+ * One milestone source's view of a CVE: { status, date, ... }.
+ *   index === null      → source not loaded → 'unknown'
+ *   CVE not in index    → 'absent'
+ *   CVE in index        → 'present' (date from the index, or a commit lookup, or '' = undated)
+ */
+export function milestoneFor(index, cve, { dates = new Map() } = {}) {
+  if (!(index instanceof Map)) return { status: 'unknown', date: '' };
+  const hit = index.get(cve);
+  if (!hit) return { status: 'absent', date: '' };
+  const date = isoDay(hit.date) || isoDay(dates.get(cve)) || '';
+  return { status: 'present', date, detail: hit };
 }
 
 /**
@@ -217,6 +436,11 @@ export function buildArsenal({
   epss = new Map(),
   poc = new Map(),
   disclosure = new Map(),
+  exploitdb = null,
+  nuclei = null,
+  metasploit = null,
+  nucleiDates = new Map(),
+  metasploitDates = new Map(),
   limit = 40,
 } = {}) {
   const firing = firingByCve(mirage);
@@ -232,6 +456,9 @@ export function buildArsenal({
       top: [],
     };
     const disclosed = disclosure.get(cve) || '';
+    const edb = milestoneFor(exploitdb, cve);
+    const nuc = milestoneFor(nuclei, cve, { dates: nucleiDates });
+    const msf = milestoneFor(metasploit, cve, { dates: metasploitDates });
     out.push({
       cve,
       name: k?.name || vc?.name || '',
@@ -257,10 +484,31 @@ export function buildArsenal({
       ransomware: Boolean(k?.ransomware || vc?.ransomware),
       epss: e ? { score: e.epss, percentile: e.percentile } : null,
       poc: p,
+      exploitdb: {
+        status: edb.status,
+        date: edb.date,
+        count: edb.detail?.count || 0,
+        items: edb.detail?.items || [],
+      },
+      nuclei: {
+        status: nuc.status,
+        date: nuc.date,
+        severity: nuc.detail?.severity || '',
+        path: nuc.detail?.path || '',
+      },
+      metasploit: {
+        status: msf.status,
+        date: msf.date,
+        modules: Array.isArray(msf.detail) ? msf.detail.slice(0, 4) : [],
+      },
+      armed: nuc.status === 'present' || msf.status === 'present',
       clock: weaponizationClock({
         disclosed,
         pocFirst: p.firstCreated,
         pocChecked: p.checked,
+        exploitdb: edb,
+        nuclei: nuc,
+        metasploit: msf,
         kevAdded: k?.dateAdded || '',
         vulncheckAdded: vc?.dateAdded || '',
         honeypotFirst: f.firstSeen,
@@ -293,6 +541,11 @@ export function arsenalSummary(entries, { now, mirage = [] } = {}) {
     kevInUse: list.filter((e) => e.kev.listed).length,
     ransomwareInUse: list.filter((e) => e.ransomware).length,
     withPublicPoc: list.filter((e) => e.poc.checked && e.poc.count > 0).length,
+    withExploitDb: list.filter((e) => e.exploitdb?.status === 'present').length,
+    withNucleiTemplate: list.filter((e) => e.nuclei?.status === 'present')
+      .length,
+    withMetasploitModule: list.filter((e) => e.metasploit?.status === 'present')
+      .length,
     newlyArmed: recentCutoff
       ? list.filter(
           (e) => e.poc.firstCreated && e.poc.firstCreated >= recentCutoff,

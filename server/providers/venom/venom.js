@@ -24,6 +24,10 @@ import {
   buildArsenal,
   filterArsenalByCountries,
   arsenalSummary,
+  exploitdbIndex,
+  nucleiIndex,
+  metasploitIndex,
+  firstCommitDate,
 } from './arsenal.js';
 
 const USER_AGENT = 'Ananzi-VENOM/0.1 (+https://github.com/TVW-80/Ananzi-intel)';
@@ -37,10 +41,31 @@ const TTL = Object.freeze({
   epss: 24 * HOUR,
   poc: 24 * HOUR,
   ghsa: 7 * 24 * HOUR,
+  exploitdb: 24 * HOUR,
+  nuclei: 24 * HOUR,
+  metasploit: 24 * HOUR,
+  // a file's first-commit date never changes once known
+  nucleiDate: 30 * 24 * HOUR,
+  metasploitDate: 30 * 24 * HOUR,
 });
 // GitHub's unauthenticated search allows ~10 requests/minute: look up a few
 // CVEs per refresh and let the cache fill over time (unchecked = "unknown").
 const LOOKUPS_PER_REFRESH = Object.freeze({ keyless: 6, token: 20 });
+// GitHub's keyless core API is 60 requests/hour, shared by advisories + both
+// commit-date lookups: 3 each per 10-minute refresh stays under it.
+const CORE_LOOKUPS_PER_REFRESH = Object.freeze({ keyless: 3, token: 20 });
+
+// Milestone sources (all public, keyless). Exploit-DB's canonical archive is on GitLab.
+export const MILESTONE_URLS = Object.freeze({
+  exploitdb:
+    'https://gitlab.com/exploit-database/exploitdb/-/raw/main/files_exploits.csv',
+  nuclei:
+    'https://raw.githubusercontent.com/projectdiscovery/nuclei-templates/main/cves.json',
+  metasploit:
+    'https://raw.githubusercontent.com/rapid7/metasploit-framework/master/db/modules_metadata_base.json',
+});
+const commitsUrl = (repo, path) =>
+  `https://api.github.com/repos/${repo}/commits?path=${encodeURIComponent(path)}&per_page=100`;
 
 export const VENOM_FEEDS = Object.freeze({
   mirage: 'OffSeq Mirage honeypot (CC BY 4.0)',
@@ -49,6 +74,9 @@ export const VENOM_FEEDS = Object.freeze({
   epss: 'FIRST EPSS',
   poc: 'GitHub PoC search',
   ghsa: 'GitHub Security Advisories',
+  exploitdb: 'Exploit-DB',
+  nuclei: 'ProjectDiscovery nuclei-templates',
+  metasploit: 'Rapid7 Metasploit modules',
 });
 
 const ghSearchUrl = (cve) =>
@@ -71,7 +99,13 @@ export function createVenomService({
 } = {}) {
   const env = (n) => String(envSource[n] || '').trim();
   const feeds = new Map(); // id -> { at, value, status, error }
-  const perCve = { epss: new Map(), poc: new Map(), ghsa: new Map() }; // CVE -> { at, value }
+  const perCve = {
+    epss: new Map(),
+    poc: new Map(),
+    ghsa: new Map(),
+    nucleiDate: new Map(),
+    metasploitDate: new Map(),
+  }; // CVE -> { at, value }
   let snapshot = null; // { at, base }
   let inflight = null;
 
@@ -161,29 +195,42 @@ export function createVenomService({
 
   async function build() {
     const errors = [];
-    const [mirage, kev, vulncheck] = await Promise.all([
-      feed('mirage', TTL.mirage, async () =>
-        parseMirage(await getText(URLS.mirage), { limit: 5000 }),
-      ),
-      feed('kev', TTL.kev, async () => kevIndex(await getJson(URLS.kev))),
-      feed('vulncheck', TTL.vulncheck, async () => {
-        const key = env('VULNCHECK_API_KEY');
-        if (!key) return undefined;
-        return vulncheckIndex(
-          normalizeVulncheckKev(
-            await getJson(URLS.vulncheckKev(2000), {
-              Authorization: `Bearer ${key}`,
-              Accept: 'application/json',
-            }),
-            2000,
-          ),
-        );
-      }),
-    ]);
+    const [mirage, kev, vulncheck, exploitdb, nuclei, metasploit] =
+      await Promise.all([
+        feed('mirage', TTL.mirage, async () =>
+          parseMirage(await getText(URLS.mirage), { limit: 5000 }),
+        ),
+        feed('kev', TTL.kev, async () => kevIndex(await getJson(URLS.kev))),
+        feed('vulncheck', TTL.vulncheck, async () => {
+          const key = env('VULNCHECK_API_KEY');
+          if (!key) return undefined;
+          return vulncheckIndex(
+            normalizeVulncheckKev(
+              await getJson(URLS.vulncheckKev(2000), {
+                Authorization: `Bearer ${key}`,
+                Accept: 'application/json',
+              }),
+              2000,
+            ),
+          );
+        }),
+        feed('exploitdb', TTL.exploitdb, async () =>
+          exploitdbIndex(await getText(MILESTONE_URLS.exploitdb)),
+        ),
+        feed('nuclei', TTL.nuclei, async () =>
+          nucleiIndex(await getText(MILESTONE_URLS.nuclei)),
+        ),
+        feed('metasploit', TTL.metasploit, async () =>
+          metasploitIndex(await getJson(MILESTONE_URLS.metasploit)),
+        ),
+      ]);
     for (const [id, f] of [
       ['mirage', mirage],
       ['kev', kev],
       ['vulncheck', vulncheck],
+      ['exploitdb', exploitdb],
+      ['nuclei', nuclei],
+      ['metasploit', metasploit],
     ])
       if (f.error) errors.push(`${VENOM_FEEDS[id]}: ${f.error}`);
 
@@ -193,7 +240,16 @@ export function createVenomService({
     const budget = env('GITHUB_TOKEN')
       ? LOOKUPS_PER_REFRESH.token
       : LOOKUPS_PER_REFRESH.keyless;
-    const enrichStatus = { epss: 'ok', poc: 'ok', ghsa: 'ok' };
+    const coreBudget = env('GITHUB_TOKEN')
+      ? CORE_LOOKUPS_PER_REFRESH.token
+      : CORE_LOOKUPS_PER_REFRESH.keyless;
+    const enrichStatus = {
+      epss: 'ok',
+      poc: 'ok',
+      ghsa: 'ok',
+      nucleiDate: 'ok',
+      metasploitDate: 'ok',
+    };
     try {
       await enrichEpss(ranked);
     } catch (err) {
@@ -203,8 +259,12 @@ export function createVenomService({
     const pocErrs = await enrichGithub('poc', ranked, budget, async (cve) =>
       pocFromSearch(cve, await getJson(ghSearchUrl(cve), ghHeaders())),
     );
-    const ghsaErrs = await enrichGithub('ghsa', ranked, budget, async (cve) =>
-      disclosureFromGhsa(await getJson(ghsaUrl(cve), ghHeaders())),
+    const ghsaErrs = await enrichGithub(
+      'ghsa',
+      ranked,
+      coreBudget,
+      async (cve) =>
+        disclosureFromGhsa(await getJson(ghsaUrl(cve), ghHeaders())),
     );
     if (pocErrs.length) {
       enrichStatus.poc = 'partial';
@@ -213,6 +273,51 @@ export function createVenomService({
     if (ghsaErrs.length) {
       enrichStatus.ghsa = 'partial';
       errors.push(`${VENOM_FEEDS.ghsa}: ${ghsaErrs[0]}`);
+    }
+    // When did the Nuclei template / Metasploit module land? = its file's first commit.
+    const nucleiIdx = nuclei.value instanceof Map ? nuclei.value : null;
+    const msfIdx = metasploit.value instanceof Map ? metasploit.value : null;
+    const nucleiErrs = nucleiIdx
+      ? await enrichGithub(
+          'nucleiDate',
+          ranked.filter((c) => nucleiIdx.has(c)),
+          coreBudget,
+          async (cve) =>
+            firstCommitDate(
+              await getJson(
+                commitsUrl(
+                  'projectdiscovery/nuclei-templates',
+                  nucleiIdx.get(cve).path,
+                ),
+                ghHeaders(),
+              ),
+            ),
+        )
+      : [];
+    const msfErrs = msfIdx
+      ? await enrichGithub(
+          'metasploitDate',
+          ranked.filter((c) => msfIdx.get(c)?.[0]?.path),
+          coreBudget,
+          async (cve) =>
+            firstCommitDate(
+              await getJson(
+                commitsUrl(
+                  'rapid7/metasploit-framework',
+                  msfIdx.get(cve)[0].path,
+                ),
+                ghHeaders(),
+              ),
+            ),
+        )
+      : [];
+    if (nucleiErrs.length) {
+      enrichStatus.nucleiDate = 'partial';
+      errors.push(`${VENOM_FEEDS.nuclei} dates: ${nucleiErrs[0]}`);
+    }
+    if (msfErrs.length) {
+      enrichStatus.metasploitDate = 'partial';
+      errors.push(`${VENOM_FEEDS.metasploit} dates: ${msfErrs[0]}`);
     }
 
     const coverage = (m) => ranked.filter((c) => m.has(c)).length;
@@ -247,12 +352,36 @@ export function createVenomService({
         checked: coverage(perCve.ghsa),
         of: ranked.length,
       },
+      exploitdb: { label: VENOM_FEEDS.exploitdb, status: exploitdb.status },
+      nuclei: {
+        label: VENOM_FEEDS.nuclei,
+        status: nuclei.status,
+        datesStatus: enrichStatus.nucleiDate,
+        dated: nucleiIdx
+          ? ranked.filter((c) => nucleiIdx.has(c) && perCve.nucleiDate.has(c))
+              .length
+          : 0,
+        present: nucleiIdx ? ranked.filter((c) => nucleiIdx.has(c)).length : 0,
+      },
+      metasploit: {
+        label: VENOM_FEEDS.metasploit,
+        status: metasploit.status,
+        datesStatus: enrichStatus.metasploitDate,
+        dated: msfIdx
+          ? ranked.filter((c) => msfIdx.has(c) && perCve.metasploitDate.has(c))
+              .length
+          : 0,
+        present: msfIdx ? ranked.filter((c) => msfIdx.has(c)).length : 0,
+      },
     };
     return {
       at: clock(),
       rows,
       kev: kev.value || new Map(),
       vulncheck: vulncheck.value || new Map(),
+      exploitdb: exploitdb.value instanceof Map ? exploitdb.value : null,
+      nuclei: nucleiIdx,
+      metasploit: msfIdx,
       feeds: feedStatus,
       errors,
     };
@@ -275,6 +404,11 @@ export function createVenomService({
       epss: pick(perCve.epss),
       poc: new Map([...perCve.poc].map(([k, v]) => [k, v.value])),
       disclosure: pick(perCve.ghsa),
+      exploitdb: base.exploitdb,
+      nuclei: base.nuclei,
+      metasploit: base.metasploit,
+      nucleiDates: pick(perCve.nucleiDate),
+      metasploitDates: pick(perCve.metasploitDate),
     });
     const live = base.rows.length > 0;
     return {
@@ -290,13 +424,16 @@ export function createVenomService({
       feeds: base.feeds,
       errors: base.errors,
       honesty:
-        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC and advisory lookups fill in over time; "unknown" means not yet checked.',
+        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC, advisory and template/module dates fill in over time: "unknown" means not yet checked, "undated" means present but its date is still being looked up, "absent" means checked and not there. A Nuclei template landing before honeypot hits is a lead, not proof of cause.',
       credits: [
         'OffSeq Mirage (CC BY 4.0)',
         'CISA KEV',
         'FIRST EPSS',
         'GitHub',
         'VulnCheck (when keyed)',
+        'Exploit-DB',
+        'ProjectDiscovery nuclei-templates (MIT)',
+        'Rapid7 Metasploit Framework (BSD)',
       ],
     };
   }

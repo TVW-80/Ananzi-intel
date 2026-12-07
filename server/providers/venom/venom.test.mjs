@@ -107,3 +107,37 @@ test('middleware: GET /arsenal works, others 404/405', async () => {
   assert.equal((await call('GET', '/nope')).status, 404);
   assert.equal((await call('POST', '/arsenal')).status, 405);
 });
+
+test('milestone feeds: Exploit-DB, Nuclei and Metasploit land on the clock with commit dates', async () => {
+  const routes = [
+    ...ROUTES,
+    ['files_exploits.csv', 'id,file,description,date_published,author,type,platform,port,date_added,date_updated,verified,codes\n51199,x,PAN-OS RCE,2024-04-17,a,remote,hardware,,2024-04-17,2024-04-17,1,CVE-2024-3400\n'],
+    ['nuclei-templates/main/cves.json', '{"ID":"CVE-2024-3400","Info":{"Name":"PAN-OS","Severity":"critical"},"file_path":"http/cves/2024/CVE-2024-3400.yaml"}\n{"ID":"CVE-2024-6387","Info":{"Name":"regreSSHion","Severity":"high"},"file_path":"network/cves/2024/CVE-2024-6387.yaml"}'],
+    ['modules_metadata_base.json', { m: { fullname: 'exploit/linux/http/panos_telemetry_cmd_exec', type: 'exploit', rank: 600, path: '/modules/exploits/linux/http/panos_telemetry_cmd_exec.rb', references: ['CVE-2024-3400'] } }],
+    ['nuclei-templates/commits', (u) => (u.includes('CVE-2024-3400') ? [{ commit: { author: { date: '2024-04-20T00:00:00Z' } } }, { commit: { author: { date: '2024-04-16T00:00:00Z' } } }] : new Error('HTTP 403'))],
+    ['metasploit-framework/commits', [{ commit: { author: { date: '2024-04-17T00:00:00Z' } } }]],
+  ];
+  const svc = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z') });
+  const body = await svc.get();
+  const pan = body.entries.find((e) => e.cve === 'CVE-2024-3400');
+  assert.equal(pan.exploitdb.status, 'present');
+  assert.equal(pan.nuclei.date, '2024-04-16');
+  assert.equal(pan.metasploit.date, '2024-04-17');
+  assert.equal(pan.metasploit.modules[0].rank, 'excellent');
+  assert.deepEqual(pan.clock.steps.map((s) => s.id), ['disclosed', 'kev', 'poc', 'nuclei', 'exploitdb', 'metasploit', 'honeypot']);
+  const ssh = body.entries.find((e) => e.cve === 'CVE-2024-6387');
+  assert.equal(ssh.nuclei.status, 'present');
+  assert.ok(ssh.clock.undated.some((u) => u.id === 'nuclei'), 'commit lookup failed → undated, not invented');
+  assert.equal(ssh.metasploit.status, 'absent');
+  assert.equal(body.summary.withNucleiTemplate, 2);
+  assert.equal(body.feeds.nuclei.datesStatus, 'partial');
+});
+
+test('milestone feeds down → milestones are "unknown", never "absent"', async () => {
+  const svc = createVenomService({ fetchImpl: fakeFetch(ROUTES), envSource: {}, clock: () => 0 });
+  const e = (await svc.get()).entries[0];
+  assert.equal(e.exploitdb.status, 'unknown');
+  assert.equal(e.nuclei.status, 'unknown');
+  assert.equal(e.metasploit.status, 'unknown');
+  assert.equal(e.armed, false);
+});

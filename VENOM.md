@@ -10,8 +10,9 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 | # | Piece | State |
 |---|---|---|
 | 1 | **ARSENAL**: CVEs fired at honeypots this week, ranked | ✅ engine + `/api/venom/arsenal` |
-| 2 | **Weaponization Clock**: disclosure → PoC → exploited → KEV → honeypot | ✅ (inside ARSENAL) |
-| 3 | C2 Dossiers | next |
+| 2 | **Weaponization Clock**: disclosed → PoC → Exploit-DB → Nuclei → Metasploit → exploited → KEV → honeypot | ✅ (inside ARSENAL) |
+| 2b | Story linker + research/news feeds (adds "first writeup" / "first news" milestones) | next |
+| 3 | C2 Dossiers (+ C2 framework release watch, OpenSSF malicious packages) | planned |
 | 4 | Gang Playbooks | planned |
 | 5 | Demand vs. Supply (attacked ports × exposure counts) | planned |
 | 6 | Phish Kit Market | planned |
@@ -26,6 +27,12 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
   (whole catalog), VulnCheck KEV (`VULNCHECK_API_KEY`, optional), FIRST EPSS,
   GitHub repo search (PoCs), and GitHub Security Advisories (disclosure date).
   `GITHUB_TOKEN` is optional and raises the lookups per refresh from 6 to 20.
+- **Weapon milestones:**
+  - Exploit-DB archive (`files_exploits.csv`, GitLab)
+  - ProjectDiscovery `nuclei-templates` CVE index, with the "template landed" date taken from the template file's first commit
+  - Rapid7 Metasploit module metadata, with the "module added" date taken from the module file's first commit, plus its rank (excellent/great/…)
+  - Each milestone is `present` (dated or `undated` while the date lookup is pending), `absent` (checked, not there) or `unknown` (source unavailable).
+  - A Nuclei template landing before honeypot hits is shown as a lead (`nucleiToHoneypotDays`), not as cause.
 - **Ranking:** distinct shooters (attacker IPs), then total hits. KEV, ransomware,
   EPSS and PoC are shown as separate flags, never folded into a hidden score.
 - **Honesty:**
