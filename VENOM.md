@@ -11,7 +11,11 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 |---|---|---|
 | 1 | **ARSENAL**: CVEs fired at honeypots this week, ranked | ✅ engine + `/api/venom/arsenal` |
 | 2 | **Weaponization Clock**: disclosed → PoC → Exploit-DB → Nuclei → Metasploit → exploited → KEV → honeypot | ✅ (inside ARSENAL) |
-| 2b | Story linker + research/news feeds (adds "first writeup" / "first news" milestones) | next |
+| 2a | **Evidence layer**: `schemaVersion`, explicit states, per-CVE timeline with provenance, "why it's hot", signal stack, provider health | ✅ |
+| 2b | Snapshot endpoint + history (week-over-week momentum) | next |
+| 2c | Nuclei repo-history ingestion | planned |
+| 2d | ARSENAL list + detail drawer UI | planned |
+| 2e | Story linker + research/news feeds (CVE-first) | planned (last: hardest) |
 | 3 | C2 Dossiers (+ C2 framework release watch, OpenSSF malicious packages) | planned |
 | 4 | Gang Playbooks | planned |
 | 5 | Demand vs. Supply (attacked ports × exposure counts) | planned |
@@ -20,6 +24,19 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 | 8–18 | Globe layers (pew-pew) + HUD | planned |
 | 19 | SOC wall mode | planned |
 | 21 | STIX export of C2 graph + ARSENAL | planned |
+
+## Evidence model (`server/providers/venom/evidence.js`)
+
+Every response carries `schemaVersion`. Each ARSENAL entry adds:
+
+- `timeline[]`: one event per milestone with `state`, `freshness`, `date`, `undated`, `evidenceClass`, `confidence`, `basis`, `link`.
+  - States: `found`, `not_found` (checked, not there), `pending` (source up, lookup not run yet), `error` (source down, no prior value), `not_configured` (optional key missing), `unknown`.
+  - Evidence classes: `observed` (our honeypots), `confirmed` (authoritative catalog: KEV, Exploit-DB, Nuclei, Metasploit, GitHub advisory), `reported` (third-party claim: GitHub PoC repos, VulnCheck), `inferred` (V.E.N.O.M correlation: EPSS reading, Nuclei→honeypot lag).
+  - Confidence is a coarse label (high/medium/low), never an invented percentage.
+- `whyHot[]`: plain-language reasons built only from structured evidence, each with its evidence class.
+- `signals`: separate dimensions (observed pressure, weapon availability, confirmed exploitation, forecast pressure). There is deliberately no single blended score.
+
+Top level adds `observationWindow`, `health` (per feed: `fresh` / `delayed` / `down` / `partial` / `not_configured`, with last success, last attempt and error) and `dataQuality.partialResults`.
 
 ## `GET /api/venom/arsenal[?countries=US,CA]`
 

@@ -153,7 +153,7 @@ const top = (m, n) =>
  *   absent   checked, and the source has no entry ("no Metasploit module as of today")
  *   unknown  not checked (source unavailable / not yet looked up)
  */
-const CLOCK_MILESTONES = Object.freeze([
+export const CLOCK_MILESTONES = Object.freeze([
   ['disclosed', 'Publicly disclosed', 'GitHub Security Advisory'],
   ['poc', 'First public PoC repo', 'GitHub search'],
   ['exploitdb', 'Exploit-DB entry published', 'Exploit-DB'],

@@ -141,3 +141,35 @@ test('milestone feeds down → milestones are "unknown", never "absent"', async 
   assert.equal(e.metasploit.status, 'unknown');
   assert.equal(e.armed, false);
 });
+
+test('evidence contract: schemaVersion, timeline, whyHot, signals, health', async () => {
+  const svc = createVenomService({ fetchImpl: fakeFetch(ROUTES), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z') });
+  const body = await svc.get();
+  assert.equal(body.schemaVersion, '1.0');
+  assert.equal(body.observationWindow.days, 7);
+  const e = body.entries[0];
+  const tl = Object.fromEntries(e.timeline.map((t) => [t.id, t]));
+  assert.equal(tl.honeypot.state, 'found');
+  assert.equal(tl.honeypot.evidenceClass, 'observed');
+  assert.equal(tl.kev.state, 'found');
+  assert.equal(tl.vulncheck.state, 'not_configured');
+  // milestone sources not routed in this fixture → down → "error", never "not_found"
+  assert.equal(tl.nuclei.state, 'error');
+  assert.ok(e.whyHot.some((r) => r.signal === 'confirmed_exploitation'));
+  assert.equal(e.signals.observedPressure.shooters, 2);
+  assert.equal(body.health.feeds.mirage.health, 'fresh');
+  assert.equal(body.health.feeds.vulncheck.health, 'not_configured');
+  assert.equal(body.health.feeds.nuclei.health, 'down');
+  assert.equal(body.dataQuality.partialResults, true);
+  assert.ok(body.dataQuality.degradedFeeds.includes('exploitdb'));
+  assert.ok(body.health.feeds.mirage.lastSuccess.startsWith('2026-12-07'));
+});
+
+test('KEV down: entry not in KEV reads "error", not "not in KEV"', async () => {
+  const routes = [['offseq.com', CSV], ['known_exploited', new Error('down')]];
+  const svc = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => 0 });
+  const body = await svc.get();
+  const tl = Object.fromEntries(body.entries[0].timeline.map((t) => [t.id, t]));
+  assert.equal(tl.kev.state, 'error');
+  assert.equal(body.health.feeds.kev.health, 'down');
+});

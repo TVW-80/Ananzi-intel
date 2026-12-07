@@ -28,7 +28,15 @@ import {
   nucleiIndex,
   metasploitIndex,
   firstCommitDate,
+  CLOCK_MILESTONES,
 } from './arsenal.js';
+import {
+  SCHEMA_VERSION,
+  buildTimeline,
+  whyHot,
+  signalStack,
+  providerHealth,
+} from './evidence.js';
 
 const USER_AGENT = 'Ananzi-VENOM/0.1 (+https://github.com/TVW-80/Ananzi-intel)';
 const TIMEOUT_MS = 15_000;
@@ -137,6 +145,7 @@ export function createVenomService({
   async function feed(id, ttl, load) {
     const prev = feeds.get(id);
     if (prev && prev.status === 'ok' && clock() - prev.at < ttl) return prev;
+    const attempt = clock();
     try {
       const value = await load();
       if (value === undefined) {
@@ -145,17 +154,33 @@ export function createVenomService({
           value: null,
           status: 'key-required',
           error: null,
+          attempt,
+          success: null,
         };
         feeds.set(id, next);
         return next;
       }
-      const next = { at: clock(), value, status: 'ok', error: null };
+      const next = {
+        at: clock(),
+        value,
+        status: 'ok',
+        error: null,
+        attempt,
+        success: clock(),
+      };
       feeds.set(id, next);
       return next;
     } catch (err) {
       const next = prev?.value
-        ? { ...prev, status: 'stale', error: err.message }
-        : { at: clock(), value: null, status: 'error', error: err.message };
+        ? { ...prev, status: 'stale', error: err.message, attempt }
+        : {
+            at: clock(),
+            value: null,
+            status: 'error',
+            error: err.message,
+            attempt,
+            success: prev?.success || null,
+          };
       feeds.set(id, next);
       return next;
     }
@@ -321,17 +346,25 @@ export function createVenomService({
     }
 
     const coverage = (m) => ranked.filter((c) => m.has(c)).length;
+    const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
+    const times = (f) => ({
+      lastSuccess: iso(f.success),
+      lastAttempt: iso(f.attempt),
+      error: f.error || null,
+    });
     const feedStatus = {
       mirage: {
         label: VENOM_FEEDS.mirage,
         status: mirage.status,
         updatedAt: mirage.value ? new Date(mirage.at).toISOString() : null,
+        ...times(mirage),
       },
-      kev: { label: VENOM_FEEDS.kev, status: kev.status },
+      kev: { label: VENOM_FEEDS.kev, status: kev.status, ...times(kev) },
       vulncheck: {
         label: VENOM_FEEDS.vulncheck,
         status: vulncheck.status,
         keyEnv: 'VULNCHECK_API_KEY',
+        ...times(vulncheck),
       },
       epss: {
         label: VENOM_FEEDS.epss,
@@ -352,11 +385,16 @@ export function createVenomService({
         checked: coverage(perCve.ghsa),
         of: ranked.length,
       },
-      exploitdb: { label: VENOM_FEEDS.exploitdb, status: exploitdb.status },
+      exploitdb: {
+        label: VENOM_FEEDS.exploitdb,
+        status: exploitdb.status,
+        ...times(exploitdb),
+      },
       nuclei: {
         label: VENOM_FEEDS.nuclei,
         status: nuclei.status,
         datesStatus: enrichStatus.nucleiDate,
+        ...times(nuclei),
         dated: nucleiIdx
           ? ranked.filter((c) => nucleiIdx.has(c) && perCve.nucleiDate.has(c))
               .length
@@ -367,6 +405,7 @@ export function createVenomService({
         label: VENOM_FEEDS.metasploit,
         status: metasploit.status,
         datesStatus: enrichStatus.metasploitDate,
+        ...times(metasploit),
         dated: msfIdx
           ? ranked.filter((c) => msfIdx.has(c) && perCve.metasploitDate.has(c))
               .length
@@ -410,21 +449,44 @@ export function createVenomService({
       nucleiDates: pick(perCve.nucleiDate),
       metasploitDates: pick(perCve.metasploitDate),
     });
+    const now = clock();
+    const feedStates = Object.fromEntries(
+      Object.entries(base.feeds).map(([id, f]) => [id, f.status]),
+    );
+    for (const e of entries) {
+      e.timeline = buildTimeline(e, feedStates, CLOCK_MILESTONES);
+      e.whyHot = whyHot(e, { now });
+      e.signals = signalStack(e);
+    }
+    const health = providerHealth(base.feeds, { now });
     const live = base.rows.length > 0;
     return {
+      schemaVersion: SCHEMA_VERSION,
       status: !live
         ? 'error'
         : base.feeds.mirage.status === 'ok'
           ? 'ok'
           : 'stale',
       updatedAt: new Date(base.at).toISOString(),
+      observationWindow: {
+        source: VENOM_FEEDS.mirage,
+        days: 7,
+        note: 'Honeypot activity is a rolling 7-day window; earlier activity is not visible.',
+      },
       region: countries ? { countries } : { countries: null, label: 'World' },
       summary: arsenalSummary(entries, { now: clock(), mirage: rows }),
       entries,
       feeds: base.feeds,
+      health,
+      dataQuality: {
+        partialResults: health.partialResults,
+        degradedFeeds: Object.entries(health.feeds)
+          .filter(([, f]) => ['down', 'delayed', 'partial'].includes(f.health))
+          .map(([id]) => id),
+      },
       errors: base.errors,
       honesty:
-        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC, advisory and template/module dates fill in over time: "unknown" means not yet checked, "undated" means present but its date is still being looked up, "absent" means checked and not there. A Nuclei template landing before honeypot hits is a lead, not proof of cause.',
+        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC, advisory and template/module dates fill in over time. Each timeline event has a state: "found", "not_found" (checked, not there), "pending" (not looked up yet), "error" (source down), "not_configured" (optional key missing); "undated" means found but its date is still being looked up. Evidence classes: observed (our honeypots), confirmed (authoritative catalog), reported (third-party claim), inferred (V.E.N.O.M correlation). A Nuclei template landing before honeypot hits is a lead, not proof of cause.',
       credits: [
         'OffSeq Mirage (CC BY 4.0)',
         'CISA KEV',
