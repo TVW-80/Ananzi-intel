@@ -205,3 +205,39 @@ test('history: momentum needs a week of memory, then compares windows', async ()
   assert.equal(body.entries[0].trend.length, 30);
   assert.equal(body.entries[0].trend.at(-1).shooters, 3);
 });
+
+test('nuclei landing dates come from git history; API lookups only fill gaps', async () => {
+  const NUC = [
+    JSON.stringify({ ID: 'CVE-2024-3400', Info: { Severity: 'critical' }, file_path: 'http/cves/2024/CVE-2024-3400.yaml' }),
+    JSON.stringify({ ID: 'CVE-2024-6387', Info: { Severity: 'high' }, file_path: 'network/cves/2024/CVE-2024-6387.yaml' }),
+  ].join('\n');
+  const calls = [];
+  const routes = [...ROUTES, ['cves.json', NUC]];
+  const svc = createVenomService({
+    fetchImpl: fakeFetch(routes, calls),
+    envSource: {},
+    clock: () => Date.parse('2026-12-07T12:00:00Z'),
+    nucleiHistory: async () => '@2024-04-16\nhttp/cves/2024/CVE-2024-3400.yaml\n',
+  });
+  const body = await svc.get();
+  const e = body.entries.find((x) => x.cve === 'CVE-2024-3400');
+  assert.equal(e.nuclei.date, '2024-04-16');
+  assert.equal(body.feeds.nuclei.historyStatus, 'ok');
+  const commitCalls = calls.filter((u) => u.includes('/commits?'));
+  assert.ok(commitCalls.every((u) => !u.includes('CVE-2024-3400')), 'no API call for a CVE git already dated');
+});
+
+test('git history failing falls back to per-CVE lookups and says so', async () => {
+  const svc = createVenomService({
+    fetchImpl: fakeFetch(ROUTES),
+    envSource: {},
+    clock: () => 0,
+    nucleiHistory: async () => {
+      throw new Error('git: not found');
+    },
+  });
+  const body = await svc.get();
+  assert.equal(body.feeds.nuclei.historyStatus, 'error');
+  assert.ok(body.errors.some((x) => x.includes('using per-CVE lookups')));
+  assert.equal(body.entries.length, 2);
+});

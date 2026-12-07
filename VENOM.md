@@ -13,8 +13,8 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 | 2 | **Weaponization Clock**: disclosed → PoC → Exploit-DB → Nuclei → Metasploit → exploited → KEV → honeypot | ✅ (inside ARSENAL) |
 | 2a | **Evidence layer**: `schemaVersion`, explicit states, per-CVE timeline with provenance, "why it's hot", signal stack, provider health | ✅ |
 | 2b | **Snapshot endpoint + history**: background refresh, stale-while-revalidate, week-over-week momentum, 30-day trend | ✅ |
-| 2c | Nuclei repo-history ingestion | next |
-| 2d | ARSENAL list + detail drawer UI | planned |
+| 2c | **Nuclei repo history**: template landing dates from git (blobless clone), API lookups only fill gaps | ✅ |
+| 2d | ARSENAL list + detail drawer UI | next |
 | 2e | Story linker + research/news feeds (CVE-first) | planned (last: hardest) |
 | 3 | C2 Dossiers (+ C2 framework release watch, OpenSSF malicious packages) | planned |
 | 4 | Gang Playbooks | planned |
@@ -44,6 +44,10 @@ Top level adds `observationWindow`, `health` (per feed: `fresh` / `delayed` / `d
 - Each refresh with fresh honeypot data records world-wide per-CVE counts for the day in `.gev-cache/venom/arsenal-history.json` (gitignored, 120 days kept).
 - `momentum` compares this week's Mirage window with the one a week earlier: `rising` / `falling` (±25%), `steady`, `new`, `gone`, or `insufficient_history` until about 8 days are recorded. It never guesses a trend.
 - `trend` is 30 daily points; days with no record are `null`, not zero.
+
+## Nuclei landing dates (`server/providers/venom/repo-history.js`)
+
+The dev/preview server keeps a blobless bare clone of `projectdiscovery/nuclei-templates` in `.gev-cache/venom/nuclei-templates.git` (about 170 MB, commits and trees only; first run about 15 s, then incremental fetches). One `git log --diff-filter=A --no-renames` pass dates about 5,100 CVE templates; the earliest addition wins, so later folder reorganizations don't move a date (Log4Shell: 2021-12-12). Requires `git` on the PATH; without it, or offline, ARSENAL falls back to per-CVE GitHub lookups and says so in `errors` and `feeds.nuclei.historyStatus`.
 
 ## `GET /api/venom/arsenal[?countries=US,CA]`
 

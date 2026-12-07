@@ -38,6 +38,7 @@ import {
   providerHealth,
 } from './evidence.js';
 import { createArsenalHistory } from './history.js';
+import { parseAddLog, gitRepoHistory } from './repo-history.js';
 import fs from 'node:fs';
 import nodePath from 'node:path';
 
@@ -108,6 +109,7 @@ export function createVenomService({
   envSource = process.env,
   clock = Date.now,
   history = null,
+  nucleiHistory = null, // () => Promise<git log text>; null = per-CVE API lookups only
 } = {}) {
   const env = (n) => String(envSource[n] || '').trim();
   const feeds = new Map(); // id -> { at, value, status, error }
@@ -224,7 +226,7 @@ export function createVenomService({
 
   async function build() {
     const errors = [];
-    const [mirage, kev, vulncheck, exploitdb, nuclei, metasploit] =
+    const [mirage, kev, vulncheck, exploitdb, nuclei, metasploit, nucHist] =
       await Promise.all([
         feed('mirage', TTL.mirage, async () =>
           parseMirage(await getText(URLS.mirage), { limit: 5000 }),
@@ -252,7 +254,16 @@ export function createVenomService({
         feed('metasploit', TTL.metasploit, async () =>
           metasploitIndex(await getJson(MILESTONE_URLS.metasploit)),
         ),
+        feed('nucleiHistory', TTL.nuclei, async () =>
+          nucleiHistory ? parseAddLog(await nucleiHistory()) : undefined,
+        ),
       ]);
+    const nucleiHist =
+      nucHist.value instanceof Map && nucHist.value.size ? nucHist.value : null;
+    if (nucHist.error)
+      errors.push(
+        `${VENOM_FEEDS.nuclei} history (git): ${nucHist.error}; using per-CVE lookups`,
+      );
     for (const [id, f] of [
       ['mirage', mirage],
       ['kev', kev],
@@ -318,7 +329,8 @@ export function createVenomService({
     const nucleiErrs = nucleiIdx
       ? await enrichGithub(
           'nucleiDate',
-          ranked.filter((c) => nucleiIdx.has(c)),
+          // git history covers almost everything; the API only fills the gaps
+          ranked.filter((c) => nucleiIdx.has(c) && !nucleiHist?.has(c)),
           coreBudget,
           async (cve) =>
             firstCommitDate(
@@ -407,10 +419,15 @@ export function createVenomService({
         label: VENOM_FEEDS.nuclei,
         status: nuclei.status,
         datesStatus: enrichStatus.nucleiDate,
+        historyStatus: nucHist.status,
+        historyDated: nucleiHist ? nucleiHist.size : 0,
         ...times(nuclei),
         dated: nucleiIdx
-          ? ranked.filter((c) => nucleiIdx.has(c) && perCve.nucleiDate.has(c))
-              .length
+          ? ranked.filter(
+              (c) =>
+                nucleiIdx.has(c) &&
+                (nucleiHist?.has(c) || perCve.nucleiDate.has(c)),
+            ).length
           : 0,
         present: nucleiIdx ? ranked.filter((c) => nucleiIdx.has(c)).length : 0,
       },
@@ -434,6 +451,7 @@ export function createVenomService({
       exploitdb: exploitdb.value instanceof Map ? exploitdb.value : null,
       nuclei: nucleiIdx,
       metasploit: msfIdx,
+      nucleiHist,
       feeds: feedStatus,
       errors,
     };
@@ -459,7 +477,10 @@ export function createVenomService({
       exploitdb: base.exploitdb,
       nuclei: base.nuclei,
       metasploit: base.metasploit,
-      nucleiDates: pick(perCve.nucleiDate),
+      nucleiDates: new Map([
+        ...pick(perCve.nucleiDate),
+        ...(base.nucleiHist || new Map()),
+      ]),
       metasploitDates: pick(perCve.metasploitDate),
     });
     const now = clock();
@@ -608,6 +629,15 @@ export function defaultArsenalHistory(
 export function venomProxy() {
   const middleware = createVenomMiddleware({
     history: defaultArsenalHistory(),
+    nucleiHistory: gitRepoHistory({
+      dir: nodePath.join(
+        process.cwd(),
+        '.gev-cache',
+        'venom',
+        'nuclei-templates.git',
+      ),
+      url: 'https://github.com/projectdiscovery/nuclei-templates.git',
+    }),
   });
   let stop = null;
   const startOnce = () => {
