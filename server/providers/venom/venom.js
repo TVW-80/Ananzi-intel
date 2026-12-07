@@ -1,0 +1,360 @@
+/**
+ * V.E.N.O.M server: GET /api/venom/arsenal[?countries=US,CA]
+ *
+ * Fetches the feeds ARSENAL needs (the same public sources the F.A.N.G.S attack
+ * map already uses), caches each one on its own clock, and serves the pure
+ * buildArsenal() result. Honest degradation: every source fails independently;
+ * a failed source keeps its last good data ("stale") or is reported "unknown" —
+ * it never blanks the panel and never turns into a false "no".
+ *
+ * Keys (all optional): VULNCHECK_API_KEY (expanded KEV), GITHUB_TOKEN (more
+ * PoC/advisory lookups per hour). Without them ARSENAL still works.
+ */
+import {
+  URLS,
+  parseMirage,
+  normalizeVulncheckKev,
+  normalizeEpss,
+} from '../anansi/attack-sources.js';
+import {
+  kevIndex,
+  vulncheckIndex,
+  pocFromSearch,
+  disclosureFromGhsa,
+  buildArsenal,
+  filterArsenalByCountries,
+  arsenalSummary,
+} from './arsenal.js';
+
+const USER_AGENT = 'Ananzi-VENOM/0.1 (+https://github.com/TVW-80/Ananzi-intel)';
+const TIMEOUT_MS = 15_000;
+const HOUR = 3_600_000;
+const TTL = Object.freeze({
+  snapshot: 10 * 60_000,
+  mirage: HOUR,
+  kev: 6 * HOUR,
+  vulncheck: 6 * HOUR,
+  epss: 24 * HOUR,
+  poc: 24 * HOUR,
+  ghsa: 7 * 24 * HOUR,
+});
+// GitHub's unauthenticated search allows ~10 requests/minute: look up a few
+// CVEs per refresh and let the cache fill over time (unchecked = "unknown").
+const LOOKUPS_PER_REFRESH = Object.freeze({ keyless: 6, token: 20 });
+
+export const VENOM_FEEDS = Object.freeze({
+  mirage: 'OffSeq Mirage honeypot (CC BY 4.0)',
+  kev: 'CISA KEV',
+  vulncheck: 'VulnCheck KEV',
+  epss: 'FIRST EPSS',
+  poc: 'GitHub PoC search',
+  ghsa: 'GitHub Security Advisories',
+});
+
+const ghSearchUrl = (cve) =>
+  `https://api.github.com/search/repositories?q=${encodeURIComponent(`${cve} in:name,description`)}&sort=stars&order=desc&per_page=30`;
+const ghsaUrl = (cve) =>
+  `https://api.github.com/advisories?cve_id=${encodeURIComponent(cve)}&per_page=5`;
+
+export function parseCountriesParam(raw) {
+  const list = String(raw || '')
+    .split(',')
+    .map((c) => c.trim().toUpperCase())
+    .filter((c) => /^[A-Z]{2}$/.test(c));
+  return list.length ? [...new Set(list)].slice(0, 250) : null;
+}
+
+export function createVenomService({
+  fetchImpl = (...a) => fetch(...a),
+  envSource = process.env,
+  clock = Date.now,
+} = {}) {
+  const env = (n) => String(envSource[n] || '').trim();
+  const feeds = new Map(); // id -> { at, value, status, error }
+  const perCve = { epss: new Map(), poc: new Map(), ghsa: new Map() }; // CVE -> { at, value }
+  let snapshot = null; // { at, base }
+  let inflight = null;
+
+  async function getText(url, headers = {}) {
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        headers: { 'User-Agent': USER_AGENT, Accept: '*/*', ...headers },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (err) {
+      throw new Error(
+        `${new URL(url).host}: ${err?.cause?.code || err?.name || 'fetch failed'}`,
+      );
+    }
+    if (!res.ok) throw new Error(`${new URL(url).host}: HTTP ${res.status}`);
+    return res.text();
+  }
+  const getJson = async (url, headers) =>
+    JSON.parse(await getText(url, headers));
+  const ghHeaders = () => ({
+    Accept: 'application/vnd.github+json',
+    ...(env('GITHUB_TOKEN')
+      ? { Authorization: `Bearer ${env('GITHUB_TOKEN')}` }
+      : {}),
+  });
+
+  /** One whole-feed source on its own TTL; failures keep the last good value. */
+  async function feed(id, ttl, load) {
+    const prev = feeds.get(id);
+    if (prev && prev.status === 'ok' && clock() - prev.at < ttl) return prev;
+    try {
+      const value = await load();
+      if (value === undefined) {
+        const next = {
+          at: clock(),
+          value: null,
+          status: 'key-required',
+          error: null,
+        };
+        feeds.set(id, next);
+        return next;
+      }
+      const next = { at: clock(), value, status: 'ok', error: null };
+      feeds.set(id, next);
+      return next;
+    } catch (err) {
+      const next = prev?.value
+        ? { ...prev, status: 'stale', error: err.message }
+        : { at: clock(), value: null, status: 'error', error: err.message };
+      feeds.set(id, next);
+      return next;
+    }
+  }
+
+  const fresh = (m, cve, ttl) => {
+    const hit = m.get(cve);
+    return hit && clock() - hit.at < ttl;
+  };
+
+  async function enrichEpss(cves) {
+    const missing = cves.filter((c) => !fresh(perCve.epss, c, TTL.epss));
+    for (let i = 0; i < missing.length; i += 40) {
+      const chunk = missing.slice(i, i + 40);
+      const m = normalizeEpss(await getJson(URLS.epss(chunk)));
+      for (const c of chunk)
+        perCve.epss.set(c, { at: clock(), value: m.get(c) || null });
+    }
+  }
+
+  async function enrichGithub(kind, cves, budget, load) {
+    let used = 0;
+    const errors = [];
+    for (const cve of cves) {
+      if (fresh(perCve[kind], cve, TTL[kind])) continue;
+      if (used >= budget) break;
+      used += 1;
+      try {
+        perCve[kind].set(cve, { at: clock(), value: await load(cve) });
+      } catch (err) {
+        errors.push(err.message);
+        if (/HTTP (403|429)/.test(err.message)) break; // rate limited: stop, try next refresh
+      }
+    }
+    return errors;
+  }
+
+  async function build() {
+    const errors = [];
+    const [mirage, kev, vulncheck] = await Promise.all([
+      feed('mirage', TTL.mirage, async () =>
+        parseMirage(await getText(URLS.mirage), { limit: 5000 }),
+      ),
+      feed('kev', TTL.kev, async () => kevIndex(await getJson(URLS.kev))),
+      feed('vulncheck', TTL.vulncheck, async () => {
+        const key = env('VULNCHECK_API_KEY');
+        if (!key) return undefined;
+        return vulncheckIndex(
+          normalizeVulncheckKev(
+            await getJson(URLS.vulncheckKev(2000), {
+              Authorization: `Bearer ${key}`,
+              Accept: 'application/json',
+            }),
+            2000,
+          ),
+        );
+      }),
+    ]);
+    for (const [id, f] of [
+      ['mirage', mirage],
+      ['kev', kev],
+      ['vulncheck', vulncheck],
+    ])
+      if (f.error) errors.push(`${VENOM_FEEDS[id]}: ${f.error}`);
+
+    const rows = mirage.value || [];
+    // Enrich the CVEs in the world-wide ranking first (most-fired first).
+    const ranked = buildArsenal({ mirage: rows, limit: 200 }).map((e) => e.cve);
+    const budget = env('GITHUB_TOKEN')
+      ? LOOKUPS_PER_REFRESH.token
+      : LOOKUPS_PER_REFRESH.keyless;
+    const enrichStatus = { epss: 'ok', poc: 'ok', ghsa: 'ok' };
+    try {
+      await enrichEpss(ranked);
+    } catch (err) {
+      enrichStatus.epss = 'error';
+      errors.push(`${VENOM_FEEDS.epss}: ${err.message}`);
+    }
+    const pocErrs = await enrichGithub('poc', ranked, budget, async (cve) =>
+      pocFromSearch(cve, await getJson(ghSearchUrl(cve), ghHeaders())),
+    );
+    const ghsaErrs = await enrichGithub('ghsa', ranked, budget, async (cve) =>
+      disclosureFromGhsa(await getJson(ghsaUrl(cve), ghHeaders())),
+    );
+    if (pocErrs.length) {
+      enrichStatus.poc = 'partial';
+      errors.push(`${VENOM_FEEDS.poc}: ${pocErrs[0]}`);
+    }
+    if (ghsaErrs.length) {
+      enrichStatus.ghsa = 'partial';
+      errors.push(`${VENOM_FEEDS.ghsa}: ${ghsaErrs[0]}`);
+    }
+
+    const coverage = (m) => ranked.filter((c) => m.has(c)).length;
+    const feedStatus = {
+      mirage: {
+        label: VENOM_FEEDS.mirage,
+        status: mirage.status,
+        updatedAt: mirage.value ? new Date(mirage.at).toISOString() : null,
+      },
+      kev: { label: VENOM_FEEDS.kev, status: kev.status },
+      vulncheck: {
+        label: VENOM_FEEDS.vulncheck,
+        status: vulncheck.status,
+        keyEnv: 'VULNCHECK_API_KEY',
+      },
+      epss: {
+        label: VENOM_FEEDS.epss,
+        status: enrichStatus.epss,
+        checked: coverage(perCve.epss),
+        of: ranked.length,
+      },
+      poc: {
+        label: VENOM_FEEDS.poc,
+        status: enrichStatus.poc,
+        checked: coverage(perCve.poc),
+        of: ranked.length,
+        keyEnv: 'GITHUB_TOKEN',
+      },
+      ghsa: {
+        label: VENOM_FEEDS.ghsa,
+        status: enrichStatus.ghsa,
+        checked: coverage(perCve.ghsa),
+        of: ranked.length,
+      },
+    };
+    return {
+      at: clock(),
+      rows,
+      kev: kev.value || new Map(),
+      vulncheck: vulncheck.value || new Map(),
+      feeds: feedStatus,
+      errors,
+    };
+  }
+
+  function render(base, countries) {
+    const rows = countries
+      ? filterArsenalByCountries(base.rows, countries)
+      : base.rows;
+    const pick = (m) =>
+      new Map(
+        [...m]
+          .filter(([, v]) => v.value !== null && v.value !== '')
+          .map(([k, v]) => [k, v.value]),
+      );
+    const entries = buildArsenal({
+      mirage: rows,
+      kev: base.kev,
+      vulncheck: base.vulncheck,
+      epss: pick(perCve.epss),
+      poc: new Map([...perCve.poc].map(([k, v]) => [k, v.value])),
+      disclosure: pick(perCve.ghsa),
+    });
+    const live = base.rows.length > 0;
+    return {
+      status: !live
+        ? 'error'
+        : base.feeds.mirage.status === 'ok'
+          ? 'ok'
+          : 'stale',
+      updatedAt: new Date(base.at).toISOString(),
+      region: countries ? { countries } : { countries: null, label: 'World' },
+      summary: arsenalSummary(entries, { now: clock(), mirage: rows }),
+      entries,
+      feeds: base.feeds,
+      errors: base.errors,
+      honesty:
+        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC and advisory lookups fill in over time; "unknown" means not yet checked.',
+      credits: [
+        'OffSeq Mirage (CC BY 4.0)',
+        'CISA KEV',
+        'FIRST EPSS',
+        'GitHub',
+        'VulnCheck (when keyed)',
+      ],
+    };
+  }
+
+  return {
+    async get({ countries = null } = {}) {
+      if (!snapshot || clock() - snapshot.at >= TTL.snapshot) {
+        inflight ??= build()
+          .then((base) => {
+            snapshot = { at: clock(), base };
+          })
+          .finally(() => {
+            inflight = null;
+          });
+        await inflight;
+      }
+      return render(snapshot.base, countries);
+    },
+  };
+}
+
+export function createVenomMiddleware(options) {
+  const service = createVenomService(options);
+  return async function venomMiddleware(req, res) {
+    const send = (status, body) => {
+      if (res.headersSent) return;
+      res.writeHead(status, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method !== 'GET') return send(405, { error: 'method not allowed' });
+    const url = new URL(req.url || '/', 'http://local');
+    if (url.pathname !== '/arsenal' && url.pathname !== '/arsenal/')
+      return send(404, { error: 'unknown V.E.N.O.M endpoint' });
+    try {
+      return send(
+        200,
+        await service.get({
+          countries: parseCountriesParam(url.searchParams.get('countries')),
+        }),
+      );
+    } catch (err) {
+      return send(500, { error: `venom error: ${err?.message || err}` });
+    }
+  };
+}
+
+export function venomProxy() {
+  const middleware = createVenomMiddleware();
+  return {
+    name: 'ananzi-venom',
+    configureServer(server) {
+      server.middlewares.use('/api/venom', middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use('/api/venom', middleware);
+    },
+  };
+}

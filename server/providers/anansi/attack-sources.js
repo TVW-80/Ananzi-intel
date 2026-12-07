@@ -320,6 +320,12 @@ export function parseMirage(text, { limit = 500 } = {}) {
       country: str(f[3]).toUpperCase().slice(0, 2),
       services: str(f[6]),
       tags: str(f[7]),
+      // first/last sighting and the CVEs this attacker fired at the decoys
+      // (V.E.N.O.M ARSENAL reads these; the attack map ignores them).
+      firstSeen: str(f[4]),
+      lastSeen: str(f[5]),
+      cves: [...new Set(str(f[8]).split(/[;\s]+/).map((c) => c.trim().toUpperCase()).filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c)))],
+      kev: str(f[9]).toLowerCase() === 'true',
       attack: str(f[10]).split(';').map((t) => t.trim()).filter(Boolean),
       sensors: Number(f[11]) || 0,
       networks: Number(f[12]) || 0,

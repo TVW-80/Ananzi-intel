@@ -31,6 +31,7 @@ import { cycloneProxy } from './cyclones.js';
 import { windProxy } from './wind.js';
 import { aiSecIntelProxy } from './anansi/ai-sec-intel.js';
 import { attackMapProxy } from './anansi/attack-map.js';
+import { venomProxy } from './venom/venom.js';
 import { cyberNewsProxy } from './anansi/cyber-news.js';
 import { serviceStatusProxy } from './anansi/service-status.js';
 import { skyProxy } from './anansi/sky.js';
@@ -83,6 +84,7 @@ function localProviderPlugins({ realtime, gemini } = {}) {
     threatIntelProxy(),
     incidentTimelineProxy(),
     attackMapProxy(),
+    venomProxy(),
     cyberNewsProxy(),
     serviceStatusProxy(),
     copilotProxy(),
