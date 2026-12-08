@@ -52,6 +52,14 @@ import {
   heatMap,
   huntStarter,
 } from './attack-catalog.js';
+import {
+  CSAF_BASE,
+  parseCsafChanges,
+  parseCsafAdvisory,
+  icsCveIndex,
+  sectorTally,
+  icsHoneypot,
+} from './ics.js';
 import { createArsenalHistory } from './history.js';
 import { parseAddLog, gitRepoHistory } from './repo-history.js';
 import fs from 'node:fs';
@@ -75,6 +83,7 @@ const TTL = Object.freeze({
   nucleiDate: 30 * 24 * HOUR,
   cverecord: 7 * 24 * HOUR,
   attack: 7 * 24 * HOUR,
+  icsChanges: 6 * HOUR,
   metasploitDate: 30 * 24 * HOUR,
 });
 // GitHub's unauthenticated search allows ~10 requests/minute: look up a few
@@ -107,6 +116,7 @@ export const VENOM_FEEDS = Object.freeze({
   nuclei: 'ProjectDiscovery nuclei-templates',
   metasploit: 'Rapid7 Metasploit modules',
   cverecord: 'CVE List (CVSS, CISA SSVC, fixes)',
+  ics: 'CISA ICS advisories (CSAF)',
 });
 
 const ghSearchUrl = (cve) =>
@@ -138,6 +148,8 @@ export function createVenomService({
   history = null,
   nucleiHistory = null, // () => Promise<git log text>; null = per-CVE API lookups only
   scannerLists = null, // () => Promise<[{name, list}]>; null = no research-scanner filter
+  icsCache = null, // { read: () => obj|null, write: (obj) => void } for CSAF advisories
+  icsPerRefresh = 1000,
 } = {}) {
   const env = (n) => String(envSource[n] || '').trim();
   const feeds = new Map(); // id -> { at, value, status, error }
@@ -149,6 +161,15 @@ export function createVenomService({
     metasploitDate: new Map(),
     cverecord: new Map(),
   }; // CVE -> { at, value }
+  // CISA ICS advisories: path → { updated, adv }, filled a batch per refresh
+  const ics = new Map();
+  try {
+    const cached = icsCache?.read?.();
+    for (const [path, v] of Object.entries(cached?.advisories || {}))
+      if (v && v.adv) ics.set(path, v);
+  } catch {
+    /* a bad cache only means refetching */
+  }
   let snapshot = null; // { at, base }
   let inflight = null;
 
@@ -264,6 +285,45 @@ export function createVenomService({
     return errors;
   }
 
+  /** Fetch new/changed ICS advisories from the last two calendar years. */
+  async function refreshIcs(changes) {
+    const since = new Date(clock()).getUTCFullYear() - 1;
+    const todo = changes
+      .filter((c) => Number(c.path.slice(0, 4)) >= since)
+      .filter((c) => ics.get(c.path)?.updated !== c.updated)
+      .slice(0, icsPerRefresh);
+    const errors = [];
+    for (let i = 0; i < todo.length; i += 8)
+      await Promise.all(
+        todo.slice(i, i + 8).map(async (c) => {
+          try {
+            const adv = parseCsafAdvisory(
+              await getJson(`${CSAF_BASE}/${c.path}`),
+            );
+            if (adv) ics.set(c.path, { updated: c.updated, adv });
+          } catch (err) {
+            errors.push(err.message);
+          }
+        }),
+      );
+    // keep only the window
+    for (const path of ics.keys())
+      if (Number(path.slice(0, 4)) < since) ics.delete(path);
+    if (todo.length && icsCache?.write) {
+      try {
+        icsCache.write({ advisories: Object.fromEntries(ics) });
+      } catch {
+        /* best effort */
+      }
+    }
+    const pending = changes.filter(
+      (c) =>
+        Number(c.path.slice(0, 4)) >= since &&
+        ics.get(c.path)?.updated !== c.updated,
+    ).length;
+    return { errors, pending };
+  }
+
   async function enrichGithub(kind, cves, budget, load) {
     let used = 0;
     const errors = [];
@@ -293,6 +353,7 @@ export function createVenomService({
       nucHist,
       scan,
       attack,
+      icsChanges,
     ] = await Promise.all([
       feed('mirage', TTL.mirage, async () =>
         parseMirage(await getText(URLS.mirage), { limit: 5000 }),
@@ -330,7 +391,17 @@ export function createVenomService({
       feed('attack', TTL.attack, async () =>
         compactAttack(JSON.parse(await getText(ATTACK_URL, {}, 120_000))),
       ),
+      feed('icsChanges', TTL.icsChanges, async () =>
+        parseCsafChanges(await getText(`${CSAF_BASE}/changes.csv`)),
+      ),
     ]);
+    let icsState = { errors: [], pending: 0 };
+    if (Array.isArray(icsChanges.value))
+      icsState = await refreshIcs(icsChanges.value);
+    if (icsChanges.error)
+      errors.push(`${VENOM_FEEDS.ics}: ${icsChanges.error}`);
+    if (icsState.errors.length)
+      errors.push(`${VENOM_FEEDS.ics}: ${icsState.errors[0]}`);
     if (attack.error) errors.push(`MITRE ATT&CK: ${attack.error}`);
     if (scan.error) errors.push(`research-scanner lists: ${scan.error}`);
     const nucleiHist =
@@ -546,6 +617,13 @@ export function createVenomService({
       nucleiHist,
       scannerRows,
       attack: attack.value?.techniques?.size ? attack.value : null,
+      icsAdvisories: [...ics.values()].map((v) => v.adv),
+      icsStatus: {
+        status: icsChanges.status,
+        advisories: ics.size,
+        pending: icsState.pending,
+        ...times(icsChanges),
+      },
       scannerFilter: {
         status: scan.status,
         lists: scanIdx ? scanIdx.lists : 0,
@@ -594,6 +672,7 @@ export function createVenomService({
       metasploitDates: pick(perCve.metasploitDate),
     });
     const now = clock();
+    const icsIdx = icsCveIndex(base.icsAdvisories || []);
     const feedStates = Object.fromEntries(
       Object.entries(base.feeds).map(([id, f]) => [id, f.status]),
     );
@@ -611,6 +690,7 @@ export function createVenomService({
         e.vendor ||= rec.value.vendor;
         e.product ||= rec.value.product;
       }
+      e.ics = icsIdx.get(e.cve) || [];
       e.priority = prioritization(e);
       e.hunt =
         base.attack && entries.indexOf(e) < 10
@@ -652,6 +732,18 @@ export function createVenomService({
       scannerFilter: base.scannerFilter,
       attackHeatMap: base.attack ? heatMap(rows, base.attack) : null,
       pyramidOfPain: PYRAMID_OF_PAIN,
+      ot: {
+        advisories: base.icsStatus?.advisories || 0,
+        pending: base.icsStatus?.pending || 0,
+        status: base.icsStatus?.status || 'unknown',
+        cvesInUse: entries.filter((e) => e.ics.length).map((e) => e.cve),
+        sectors90d: sectorTally(base.icsAdvisories || [], {
+          since: new Date(now - 90 * 86_400_000).toISOString().slice(0, 10),
+        }),
+        protocols: icsHoneypot(rows),
+        basis:
+          'CISA ICS advisories (CSAF) from the last two years, and honeypot hits on industrial protocols. Passive only.',
+      },
       entries,
       feeds: base.feeds,
       health,
@@ -676,6 +768,7 @@ export function createVenomService({
         'CVE Program (CVE List; CISA ADP vulnrichment)',
         'MISP warning lists (research scanners)',
         'MITRE ATT&CK® (Enterprise)',
+        'CISA ICS advisories (CSAF)',
       ],
     };
   }
@@ -751,6 +844,19 @@ export function createVenomMiddleware(options) {
   }
 }
 
+/** A tiny JSON file cache (atomic rename), for the ICS advisories. */
+export function jsonFileCache(file) {
+  return {
+    read: () =>
+      fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null,
+    write: (obj) => {
+      fs.mkdirSync(nodePath.dirname(file), { recursive: true });
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(obj));
+      fs.renameSync(`${file}.tmp`, file);
+    },
+  };
+}
+
 /** File-backed ARSENAL history under the (gitignored) .gev-cache folder. */
 export function defaultArsenalHistory(
   dir = nodePath.join(process.cwd(), '.gev-cache', 'venom'),
@@ -777,6 +883,14 @@ export function venomProxy() {
         'misp-warninglists',
       ),
     }),
+    icsCache: jsonFileCache(
+      nodePath.join(
+        process.cwd(),
+        '.gev-cache',
+        'venom',
+        'ics-advisories.json',
+      ),
+    ),
     nucleiHistory: gitRepoHistory({
       dir: nodePath.join(
         process.cwd(),

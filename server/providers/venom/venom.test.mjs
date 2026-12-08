@@ -297,3 +297,24 @@ test('ATT&CK heat map + hunt starters in the response', async () => {
   assert.equal(down.attackHeatMap, null, 'no catalog → no heat map, never a fake one');
   assert.equal(down.entries[0].hunt, null);
 });
+
+test('OT lens: ICS advisories fetched incrementally, cached, linked to entries', async () => {
+  const { readFileSync } = await import('node:fs');
+  const adv = readFileSync(new URL('./fixtures/icsa-sample.json', import.meta.url), 'utf8');
+  const changes = '"2026/icsma-26-335-02.json","2026-12-01T06:00:00Z"\n"2019/icsa-19-001-01.json","2019-01-01T00:00:00Z"';
+  const calls = [];
+  const routes = [...ROUTES, ['CSAF/develop/csaf_files/OT/white/changes.csv', changes], ['icsma-26-335-02.json', adv]];
+  let saved = null;
+  const cache = { read: () => saved, write: (o) => (saved = o) };
+  const mk = () => createVenomService({ fetchImpl: fakeFetch(routes, calls), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z'), icsCache: cache });
+  const body = await mk().get();
+  assert.equal(body.ot.advisories, 1, 'only the last two years');
+  assert.ok(body.ot.cvesInUse.includes('CVE-2024-3400'));
+  assert.equal(body.entries[0].ics[0].id, 'ICSMA-26-335-02');
+  assert.ok(calls.every((u) => !u.includes('icsa-19-')), 'old advisories are never fetched');
+  // a restart reuses the cache: no advisory refetch
+  calls.length = 0;
+  const again = await mk().get();
+  assert.equal(again.ot.advisories, 1);
+  assert.equal(calls.filter((u) => u.includes('icsma-26-335-02.json')).length, 0);
+});
