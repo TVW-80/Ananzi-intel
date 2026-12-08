@@ -72,6 +72,29 @@ let _reconnectTimer = null;
 let _captureStream = null;
 let _captureDay = '';
 
+// ---- change notifications (for the /api/console/stream SSE push) -----------
+// Subscribers are nudged whenever a new detection or status lands, so the
+// console stream can push a fresh summary the instant something happens instead
+// of waiting for the next poll. The event is tiny; read full state via
+// flipperFeedState().
+const subscribers = new Set();
+
+/**
+ * Subscribe to feed changes. The callback receives `{ kind:'detection'|'status', tMs }`.
+ * @returns {() => void} unsubscribe
+ */
+export function subscribeFlipper(cb) {
+  if (typeof cb !== 'function') return () => {};
+  subscribers.add(cb);
+  return () => subscribers.delete(cb);
+}
+
+function emit(event) {
+  for (const cb of subscribers) {
+    try { cb(event); } catch { /* one bad subscriber never breaks the feed */ }
+  }
+}
+
 function pushDetection(det) {
   det.lat = where.lat;
   det.lon = where.lon;
@@ -108,11 +131,12 @@ function handleLine(line) {
   feed.lastLineAt = Date.now();
   feed.lines++;
   const stat = parseSqwStat(line);
-  if (stat) { status = stat; return; }
+  if (stat) { status = stat; emit({ kind: 'status', tMs: feed.lastLineAt }); return; }
   const det = parseSqwLine(line);
   if (det && det.what !== 'SEEN') { // SEEN is a quiet refresh; only map NEW/AGAIN
     det.tMs = Date.now();
     pushDetection(det);
+    emit({ kind: 'detection', tMs: det.tMs });
   }
 }
 

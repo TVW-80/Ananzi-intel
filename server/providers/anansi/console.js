@@ -1,21 +1,25 @@
 /**
  * @module consoleProxy
  *
- * Serves `GET /api/console` — the compact summary the CYD (Cheap Yellow Display)
- * desk console polls. Mirrors the other providers' shape (a vite plugin whose
- * `configureServer` mounts the route).
+ * Serves the CYD (Cheap Yellow Display) desk console:
+ *   GET /api/console         → one-shot compact summary (poll fallback)
+ *   GET /api/console/stream  → Server-Sent Events: the same summary pushed the
+ *                              instant a Spider Sense detection or status lands,
+ *                              plus a heartbeat so the device can tell a live
+ *                              stream from a dead one.
  *
- * Cheap by design: it reads the generated COVERAGE_DATA snapshot and the Spider
- * Sense in-memory feed only — it never triggers an upstream fetch — so it is
- * safe to hit at the CYD's ~15s poll cadence. The heavy, keyed attack-map
- * aggregate (/api/attackmap) is deliberately left out of this hot path.
+ * Cheap by design: both read the generated COVERAGE_DATA snapshot and the Spider
+ * Sense in-memory feed only — never an upstream fetch — so the push path is as
+ * safe as the poll path. The heavy, keyed attack-map aggregate (/api/attackmap)
+ * is deliberately left out of this hot path.
  *
- * Optional auth: set CONSOLE_TOKEN to require `Authorization: Bearer <token>`.
- * Left unset (dev / trusted LAN), the endpoint is open.
+ * Optional auth: set CONSOLE_TOKEN to require `Authorization: Bearer <token>` on
+ * both routes. Left unset (dev / trusted LAN), they are open.
  */
 import { COVERAGE_DATA } from '../../../src/anansi/coverageData.generated.js';
 import { buildConsoleSummary } from '../../../src/data/consoleSummary.js';
-import { flipperFeedState } from './flipper-serial.js';
+import { flipperFeedState, subscribeFlipper } from './flipper-serial.js';
+import { SSE_HEADERS, SSE_HEARTBEAT_MS, formatSse, sseHeartbeat } from './sse.js';
 
 const TOKEN = process.env.CONSOLE_TOKEN || '';
 
@@ -30,6 +34,10 @@ function safeFlipper() {
   try { return flipperFeedState({ limit: 50 }); } catch { return {}; }
 }
 
+function currentSummary() {
+  return buildConsoleSummary({ coverage: COVERAGE_DATA, flipper: safeFlipper() });
+}
+
 export function consoleProxy() {
   return {
     name: 'console-proxy',
@@ -38,6 +46,8 @@ export function consoleProxy() {
   };
 
   function install(middlewares) {
+    // connect matches by prefix, so this one handler owns /api/console AND
+    // /api/console/stream (seen here as req.url === '/stream').
     middlewares.use('/api/console', (req, res) => {
       try {
         if (!authorized(req)) {
@@ -46,11 +56,13 @@ export function consoleProxy() {
           res.end(JSON.stringify({ error: 'unauthorized' }));
           return;
         }
-        const summary = buildConsoleSummary({ coverage: COVERAGE_DATA, flipper: safeFlipper() });
+        const sub = String(req.url || '/').split('?')[0];
+        if (sub === '/stream' || sub === '/stream/') { serveStream(req, res); return; }
+
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('Access-Control-Allow-Origin', '*'); // read-only summary for a LAN device
-        res.end(JSON.stringify(summary));
+        res.end(JSON.stringify(currentSummary()));
       } catch (err) {
         res.statusCode = 500;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -58,4 +70,39 @@ export function consoleProxy() {
       }
     });
   }
+}
+
+/**
+ * Hold the response open as an SSE stream: push a `summary` frame now, again on
+ * every Spider Sense change (instant), on a periodic snapshot (belt and
+ * braces), and a heartbeat comment in between. Everything is torn down when the
+ * device disconnects.
+ */
+function serveStream(req, res) {
+  res.writeHead(200, { ...SSE_HEADERS, 'Access-Control-Allow-Origin': '*' });
+
+  let open = true;
+  const push = () => {
+    if (!open) return;
+    try { res.write(formatSse('summary', currentSummary())); } catch { /* client gone */ }
+  };
+
+  push(); // initial snapshot so the device paints immediately
+  const unsub = subscribeFlipper(push); // the point of the stream: push on each hit
+  const snap = setInterval(push, 30000); // resync even if nothing changed
+  const beat = setInterval(() => {
+    if (!open) return;
+    try { res.write(sseHeartbeat()); } catch { /* client gone */ }
+  }, SSE_HEARTBEAT_MS);
+
+  const done = () => {
+    if (!open) return;
+    open = false;
+    clearInterval(snap);
+    clearInterval(beat);
+    unsub();
+  };
+  req.on('close', done);
+  res.on('close', done);
+  res.on('error', done);
 }

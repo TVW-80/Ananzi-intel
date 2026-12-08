@@ -14,23 +14,38 @@ Wi-Fi and shows the live threat picture across the room:
 Tap the screen to cycle screens. The onboard RGB LED glows with the threat
 level (red / amber / green) so the status reads without looking closely.
 
-**It is read-only.** The console only issues an authenticated `GET /api/console`.
-There is no sensor or attack code on this device — your Flipper + ESP32-S2 is
-the sensor; the CYD is the display.
+**It is read-only.** The console only issues authenticated GETs. There is no
+sensor or attack code on this device — your Flipper + ESP32-S2 is the sensor;
+the CYD is the display.
+
+## Connection model (how it stays trustworthy)
+
+- **Live push (primary):** it holds open a Server-Sent Events stream,
+  `GET /api/console/stream`. When a new Spider Sense hit lands on the server, a
+  fresh summary is pushed in well under a second — the LED turns red the moment
+  something happens, not up to 15s later, and the screen wakes to THREAT.
+- **Poll (fallback):** if the stream can't open, it falls back to
+  `GET /api/console` every 15s.
+- **Last-known / STALE:** on Wi-Fi or stream loss it keeps the last good picture
+  on screen, **greys it**, and shows a `STALE` badge with the age
+  ("last updated 42s ago"). It never paints old numbers as if they were current.
+- **Self-heal:** Wi-Fi auto-reconnects; if nothing good arrives for 10 minutes
+  the device reboots itself, so it recovers overnight without you touching it.
 
 ---
 
 ## What it talks to
 
-The firmware polls one endpoint added to the F.A.N.G.S app (branch
-`anansi-0.3.0`):
+Two endpoints added to the F.A.N.G.S app (branch `anansi-0.3.0`):
 
 ```
-GET /api/console
+GET /api/console          one-shot compact summary (poll fallback)
+GET /api/console/stream   Server-Sent Events: the same summary, pushed on every
+                          Spider Sense change, plus a ~20s heartbeat
 ```
 
-It returns a compact summary fused from the generated ATT&CK coverage snapshot
-and the in-memory Spider Sense feed. Example:
+Both return the same compact summary, fused from the generated ATT&CK coverage
+snapshot and the in-memory Spider Sense feed. Example:
 
 ```json
 {
@@ -124,15 +139,15 @@ Edit the CONFIG block at the top of `cyd-console.ino`:
 ```cpp
 const char* WIFI_SSID   = "YOUR_WIFI";
 const char* WIFI_PASS   = "YOUR_WIFI_PASSWORD";
-const char* FANGS_HOST  = "http://192.168.1.50:5173";  // your F.A.N.G.S host:port on the LAN
-const char* CONSOLE_PATH = "/api/console";
-const char* CONSOLE_TOKEN = "";   // must match CONSOLE_TOKEN on the server; "" if none
-const uint32_t POLL_MS = 15000;
+const char* FANGS_HOST  = "192.168.1.50";  // host/IP only, no scheme
+const uint16_t FANGS_PORT = 5173;          // the F.A.N.G.S server port
+const char* CONSOLE_TOKEN = "";            // must match CONSOLE_TOKEN on the server; "" if none
+const uint32_t POLL_MS = 15000;            // fallback poll cadence when streaming is down
 ```
 
-`FANGS_HOST` is wherever the Vite server is reachable on your network — the dev
-server (`npm run dev`) or the preview server (`npm run build && npm run preview`),
-bound so the CYD can reach it (e.g. `--host`).
+`FANGS_HOST` / `FANGS_PORT` point at wherever the Vite server is reachable on
+your network — the dev server (`npm run dev -- --host`) or the preview server
+(`npm run build && npm run preview -- --host`), bound so the CYD can reach it.
 
 ---
 
