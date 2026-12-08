@@ -331,4 +331,13 @@ test('C2 dossiers: feeds load, ThreatFox is key-required, honeypot overlap count
   assert.equal(c2.dossiers[0].family, 'QakBot');
   assert.equal(c2.dossiers[0].corroborated, 1);
   assert.equal(c2.dossiers[0].vertices.adversary.attribution, 'unattributed');
+  // globe payload: QakBot at the CN centroid; the country-less Cobalt Strike
+  // server (geo lookup unreachable here) is counted unplaced, never guessed
+  const g = body.globe;
+  assert.equal(g.counts.c2Servers, 2);
+  const qb = g.c2Nodes.find((n) => n.family === 'QakBot');
+  assert.equal(qb.country, 'CN');
+  assert.equal(qb.precision, 'country');
+  assert.equal(g.unplaced.c2, 1);
+  assert.ok(Array.isArray(g.strikes) && Array.isArray(g.drops));
 });

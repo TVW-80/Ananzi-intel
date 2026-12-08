@@ -34,7 +34,6 @@ import { buildReplay } from '../data/replayModel.js';
 import { createCopilot, groundingContext } from './copilot.js';
 import { createCoverageLab, matrixStats, EVIDENCE_UI } from './coverageLab.js';
 import { createTrendsBoard } from './trendsBoard.js';
-import { createArsenalConsole } from '../venom/arsenalConsole.js';
 import { sourceHealth, healthBand } from './sourceHealth.js';
 import { cyberStability, stabilityBand } from './cyberStability.js';
 import { openStreetView, googlePanoUrl } from './streetView.js';
@@ -361,10 +360,6 @@ function createHud({ onReplay = null } = {}) {
   boardBtn.type = 'button';
   boardBtn.title = 'Open the TRENDS BOARD: a full-screen SOC view of attacker history — repeat offenders, worst networks, origins and live exposure gaps';
   boardBtn.setAttribute('aria-expanded', 'false');
-  const venomBtn = el('button', 'attack-map-brief-btn venom-btn', 'VENOM');
-  venomBtn.type = 'button';
-  venomBtn.title = 'Open V.E.N.O.M ARSENAL: which CVEs attackers are firing at the honeypots, how armed they are, C2 dossiers, OT/ICS and the ATT&CK matrix (passive intel)';
-  venomBtn.setAttribute('aria-expanded', 'false');
   const askBtn = el('button', 'attack-map-brief-btn', 'ASK');
   askBtn.type = 'button';
   askBtn.title = 'Ask the grounded analyst copilot about the current picture (optional — needs a model key or a local Ollama)';
@@ -373,7 +368,7 @@ function createHud({ onReplay = null } = {}) {
   fold.type = 'button';
   fold.title = 'Minimize';
   fold.setAttribute('aria-label', 'Minimize attack map panel');
-  head.append(el('span', 'attack-map-live', '● LIVE'), el('span', 'attack-map-title', 'F.A.N.G.S'), sitrepBtn, reconBtn, covBtn, brief, boardBtn, venomBtn, askBtn, fold);
+  head.append(el('span', 'attack-map-live', '● LIVE'), el('span', 'attack-map-title', 'F.A.N.G.S'), sitrepBtn, reconBtn, covBtn, brief, boardBtn, askBtn, fold);
   head.title = 'Drag to move · double-click to re-dock';
   const counter = el('div', 'attack-map-counter', '—');
   const basis = el('div', 'attack-map-basis', 'waiting for DShield…');
@@ -417,19 +412,6 @@ function createHud({ onReplay = null } = {}) {
     if (next) board.open(); else board.close();
     boardBtn.setAttribute('aria-expanded', String(next));
     boardBtn.classList.toggle('active', next);
-  });
-  // V.E.N.O.M ARSENAL: the operator console (its own look, its own API).
-  const arsenal = createArsenalConsole(document, {
-    onClose: () => { venomBtn.setAttribute('aria-expanded', 'false'); venomBtn.classList.remove('active'); },
-  });
-  document.body.append(arsenal.element);
-  for (const type of ['pointerdown', 'dblclick']) venomBtn.addEventListener(type, (e) => e.stopPropagation());
-  venomBtn.addEventListener('click', (event) => {
-    event.stopPropagation();
-    if (arsenal.isOpen()) { arsenal.close(); return; }
-    arsenal.open();
-    venomBtn.setAttribute('aria-expanded', 'true');
-    venomBtn.classList.add('active');
   });
   const sitrep = createSitrep(document, { onReplay, onExplain: (focus) => explainFocus(focus) });
   document.body.append(sitrep.element);

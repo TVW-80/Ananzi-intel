@@ -21,6 +21,8 @@ import {
   normalizeThreatFox,
 } from '../anansi/attack-sources.js';
 import { buildC2Dossiers } from './c2.js';
+import { buildVenomGlobe } from './globe.js';
+import { createIpGeo } from '../anansi/ip-geo.js';
 import {
   kevIndex,
   vulncheckIndex,
@@ -159,6 +161,7 @@ export function createVenomService({
   nucleiHistory = null, // () => Promise<git log text>; null = per-CVE API lookups only
   scannerLists = null, // () => Promise<[{name, list}]>; null = no research-scanner filter
   icsCache = null, // { read: () => obj|null, write: (obj) => void } for CSAF advisories
+  ipGeo = null, // { resolve(ips, errors) → Map(ip → {lat, lon, city, country}) }; null = built-in
   icsPerRefresh = 1000,
 } = {}) {
   const env = (n) => String(envSource[n] || '').trim();
@@ -180,6 +183,18 @@ export function createVenomService({
   } catch {
     /* a bad cache only means refetching */
   }
+  // Public IP geolocation for C2 servers (GeoLite2 if configured, else ip-api's
+  // keyless batch, cached 30 days). Placement only: nothing contacts the servers.
+  const geo =
+    ipGeo ||
+    createIpGeo({
+      getJson: (url, opts) =>
+        opts?.method === 'POST'
+          ? postJson(url, JSON.parse(opts.body))
+          : getJson(url),
+      env: envSource,
+      clock,
+    });
   let snapshot = null; // { at, base }
   let inflight = null;
 
@@ -455,6 +470,20 @@ export function createVenomService({
       ['c2intel', c2intel],
     ])
       if (f.error) errors.push(`${VENOM_FEEDS[id]}: ${f.error}`);
+    const c2Ips = [
+      ...new Set(
+        [feodo, threatfox, c2intel]
+          .flatMap((f) => f.value || [])
+          .map((r) => r?.ip)
+          .filter(Boolean),
+      ),
+    ];
+    let c2Geo = new Map();
+    try {
+      c2Geo = await geo.resolve(c2Ips, errors);
+    } catch (err) {
+      errors.push(`ip-geo: ${err?.message || err}`);
+    }
     let icsState = { errors: [], pending: 0 };
     if (Array.isArray(icsChanges.value))
       icsState = await refreshIcs(icsChanges.value);
@@ -678,6 +707,7 @@ export function createVenomService({
       scannerRows,
       attack: attack.value?.techniques?.size ? attack.value : null,
       icsAdvisories: [...ics.values()].map((v) => v.adv),
+      c2Geo,
       c2: {
         feodo: feodo.value || [],
         sslbl: sslbl.value || [],
@@ -826,6 +856,13 @@ export function createVenomService({
         basis:
           'CISA ICS advisories (CSAF) from the last two years, and honeypot hits on industrial protocols. Passive only.',
       },
+      globe: buildVenomGlobe({
+        c2: base.c2,
+        geo: base.c2Geo,
+        rows,
+        entries,
+        now,
+      }),
       c2Dossiers: base.c2
         ? {
             ...buildC2Dossiers({ ...base.c2, honeypot: rows }),

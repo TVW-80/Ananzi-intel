@@ -51,7 +51,7 @@ export function canonicalFamily(name) {
 }
 
 /** Red-team frameworks, so the reader knows these can be legitimate tests. */
-const DUAL_USE = new Set([
+export const DUAL_USE = new Set([
   'Cobalt Strike',
   'Sliver',
   'Metasploit',

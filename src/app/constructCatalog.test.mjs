@@ -40,7 +40,7 @@ test('catalogs construct distinct layers and classification from their supplied 
     signal: b.signal,
     surface: fixtureSurface(b.signal),
   });
-  assert.equal(first.layers.length, 47); // 33 upstream + Anansi flipper + 7 Cyber + exposed cameras + sundown towns + 757 + sky + 2 incident layers
+  assert.equal(first.layers.length, 48); // 33 upstream + Anansi flipper + 7 Cyber + VENOM + exposed cameras + sundown towns + 757 + sky + 2 incident layers
   assert.ok(first.get('local-adsb'), 'Local ADS-B is registered');
   assert.deepEqual(
     first.metadata.find(({ id }) => id === 'local-adsb'),
@@ -155,7 +155,7 @@ test('Mapillary can be omitted or replaced without changing catalog membership',
     surface: fixtureSurface(lifetime.signal),
   };
   const catalog = createApplicationCatalog(options);
-  assert.equal(catalog.layers.length, 47); // 33 upstream + Anansi flipper + 7 Cyber + exposed cameras + sundown towns + 757 + sky + 2 incident layers
+  assert.equal(catalog.layers.length, 48); // 33 upstream + Anansi flipper + 7 Cyber + VENOM + exposed cameras + sundown towns + 757 + sky + 2 incident layers
   assert.deepEqual(catalog.get('street-level').providerIds, []);
   assert.equal(
     catalogControlServices(catalog).streetLevelLayer,

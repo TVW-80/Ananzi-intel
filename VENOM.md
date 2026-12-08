@@ -15,7 +15,8 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 | 2b | **Snapshot endpoint + history**: background refresh, stale-while-revalidate, week-over-week momentum, 30-day trend | ✅ |
 | 2c | **Nuclei repo history**: template landing dates from git (blobless clone), API lookups only fill gaps | ✅ |
 | 2f | **Analyst layer (CySA+/Security+ driven)**: confidence (timeliness/relevance/accuracy), Kill Chain + ATT&CK labels, CVSS/SSVC prioritization quadrant, research-scanner filter, ATT&CK heat map + Pyramid of Pain, hunt starter, OT/ICS lens, C2 Diamond dossiers | ✅ |
-| 2d | **ARSENAL operator console** (`src/venom/`): VENOM button in the F.A.N.G.S header opens a full-screen console with its own look: TARGETS (ranked list, filters, target-lock drawer), C2 DOSSIERS, OT/ICS and ATT&CK MATRIX tabs; es/ru/zh-CN | ✅ |
+| 2d | **ARSENAL operator console** (`src/venom/arsenalConsole.js`): full-screen console with its own look: TARGETS (ranked list, filters, target-lock drawer), C2 DOSSIERS, OT/ICS and ATT&CK MATRIX tabs; es/ru/zh-CN. Opened from the VENOM HUD, not from F.A.N.G.S | ✅ |
+| 2g | **VENOM globe layer** (`venom-arsenal`, its own entry under *Offensive* in the layer panel, a peer of F.A.N.G.S): beaconing C2 reticles, rotating red-team framework reticles, fang-burst exploit strikes, falling weapon drops; its own HUD (KPIs, sub-layer switches, OPEN ARSENAL) | ✅ |
 | 2e | Story linker + research/news feeds (CVE-first) | next (last: hardest) |
 | 3 | C2 Dossiers: Diamond Model core ✅; C2 framework release watch, OpenSSF malicious packages planned | partial |
 | 4 | Gang Playbooks | planned |
@@ -45,6 +46,27 @@ Top level adds `observationWindow`, `health` (per feed: `fresh` / `delayed` / `d
 - Each refresh with fresh honeypot data records world-wide per-CVE counts for the day in `.gev-cache/venom/arsenal-history.json` (gitignored, 120 days kept).
 - `momentum` compares this week's Mirage window with the one a week earlier: `rising` / `falling` (±25%), `steady`, `new`, `gone`, or `insufficient_history` until about 8 days are recorded. It never guesses a trend.
 - `trend` is 30 daily points; days with no record are `null`, not zero.
+
+## Globe layer
+
+VENOM is its own data layer on the globe, separate from F.A.N.G.S. Turning it on
+draws four things and opens its HUD (bottom-left). Data: the `globe` block of
+`/api/venom/arsenal`, built by `server/providers/venom/globe.js`.
+
+| On the globe | What it is | Where it's placed |
+|---|---|---|
+| crimson reticle, beaconing | malware C2 servers (Feodo Tracker, ThreatFox, SSLBL), grouped by family and place | city from public IP geolocation when known, else the country centroid (flagged) |
+| rotating diamond reticle, acid core | red-team framework C2 (Cobalt Strike, Sliver, Metasploit, Havoc, Mythic, Brute Ratel C4, PoshC2; C2IntelFeeds) | same |
+| fang burst + shockwaves | honeypot attackers by origin country, with the CVEs they fired and how armed each is | the attacker's country centroid. **Origin only**: Mirage doesn't say which sensor was hit, so there is no arc to a made-up victim |
+| falling acid drop + splash | a CVE that gained a public PoC / Exploit-DB / Nuclei / Metasploit weapon in the last 14 days | the vendor's home country (curated table); unknown vendor → counted as unplaced, never guessed |
+
+Honesty rules on the globe:
+- Every popup says whether its position is city-level or country-level. Anything that can't be placed is counted in the HUD, not dropped silently.
+- C2 nodes and drops sit on a small ring around a country centroid; the centroid itself is the strike origin, so nothing hides another.
+- Framework C2 is labelled dual-use: pentesters run the same tools. No node claims attribution; correlation is a lead.
+- "Armed n/4" counts only sources that answered; the rest are shown as unknown, not as "no".
+- The FANGS Diamond worksheet is turned off for VENOM popups: it assumes an inbound scan of a local sensor and would mislabel C2 servers and drops.
+- C2 IPs are geolocated with the same passive lookup FANGS uses (GeoLite2 if `GEOLITE2_CITY_DB` is set, else ip-api.com's keyless batch, cached). Nothing contacts the servers themselves.
 
 ## Analyst layer
 

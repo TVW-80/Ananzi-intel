@@ -132,8 +132,10 @@ function showPopover({ layer, point }, screen) {
   const extras = [];
   // FANGS: the intrusion-analysis worksheet — Diamond Model + ATT&CK technique,
   // Cyber Kill Chain phase, Pyramid of Pain and intel confidence.
+  // A layer can opt out when the worksheet would mislabel its points (VENOM's
+  // C2 servers and weapon drops are not inbound scans of a local sensor).
   try {
-    extras.push(renderIntrusionAnalysis(document, layer, point));
+    if (layer.intrusionAnalysis !== false) extras.push(renderIntrusionAnalysis(document, layer, point));
   } catch {
     /* a malformed point should never break the popover */
   }

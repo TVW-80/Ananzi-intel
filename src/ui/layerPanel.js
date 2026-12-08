@@ -108,6 +108,11 @@ const PANEL_GROUPS = [
     ],
   },
   {
+    // Anansi: V.E.N.O.M, the offensive (attacker / pentester) view. Passive intel.
+    label: msg('Offensive'),
+    ids: ['venom-arsenal'],
+  },
+  {
     // Anansi: live incidents, US-wide or the 757 (follows the WORLD / 757 focus).
     label: msg('Incidents'),
     ids: ['incident-weather-alerts', 'incident-news-events'],

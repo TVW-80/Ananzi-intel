@@ -140,7 +140,9 @@
     "KEV",
     "RANSOMWARE",
     "NO",
-    "TOTAL"
+    "TOTAL",
+    "V.E.N.O.M",
+    "{count} CVEs"
   ],
   "ru": [
     "AIS: --",
@@ -167,7 +169,9 @@
     "EDB",
     "NUC",
     "MSF",
-    "KEV"
+    "KEV",
+    "V.E.N.O.M",
+    "{count} CVEs"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -233,6 +237,7 @@
     "EDB",
     "NUC",
     "MSF",
-    "KEV"
+    "KEV",
+    "V.E.N.O.M"
   ]
 }
