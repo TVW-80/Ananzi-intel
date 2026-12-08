@@ -216,6 +216,14 @@ function geojsonl() {
 }
 
 // ---- the vite plugin -------------------------------------------------------
+/**
+ * Snapshot of the Spider Sense feed for the console summary (`/api/console`).
+ * A pure read of the in-memory state — cheap and safe to call on every poll.
+ */
+export function flipperFeedState({ limit = 50 } = {}) {
+  return { feed, status, recent: ring.slice(-limit) };
+}
+
 export function flipperSerialProxy() {
   return {
     name: 'flipper-serial-proxy',

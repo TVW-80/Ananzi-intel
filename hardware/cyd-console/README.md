@@ -1,0 +1,172 @@
+# F.A.N.G.S Console — Cheap Yellow Display (CYD)
+
+A desk base-station for the Ananzi / **F.A.N.G.S** platform. The CYD
+(ESP32-2432S028R, 2.8" 320×240 touch TFT) polls the F.A.N.G.S server over
+Wi-Fi and shows the live threat picture across the room:
+
+- **THREAT** — composite level (CRITICAL / ELEVATED / NOMINAL) with the reason,
+  plus coverage and the latest Spider Sense hit at a glance.
+- **SENSOR** — the Spider Sense field sensor (your Flipper Zero + ESP32-S2):
+  online/offline, channel, frames/s, total and 24-hour detection counts, and a
+  rolling list of recent detections.
+- **COVERAGE** — the measured ATT&CK capture rate from the honeypot traces.
+
+Tap the screen to cycle screens. The onboard RGB LED glows with the threat
+level (red / amber / green) so the status reads without looking closely.
+
+**It is read-only.** The console only issues an authenticated `GET /api/console`.
+There is no sensor or attack code on this device — your Flipper + ESP32-S2 is
+the sensor; the CYD is the display.
+
+---
+
+## What it talks to
+
+The firmware polls one endpoint added to the F.A.N.G.S app (branch
+`anansi-0.3.0`):
+
+```
+GET /api/console
+```
+
+It returns a compact summary fused from the generated ATT&CK coverage snapshot
+and the in-memory Spider Sense feed. Example:
+
+```json
+{
+  "v": 1,
+  "generatedAt": 1796767736052,
+  "threat": { "level": "NOMINAL", "color": "#3fd07a", "rgb": [63,208,122], "why": "quiet" },
+  "coverage": { "pct": 76, "band": "STRONG" },
+  "sensor": {
+    "name": "Spider Sense", "connected": false, "running": false,
+    "framesPerSec": 0, "channel": 0, "total": 0, "detections24h": 0,
+    "last": null, "recent": []
+  }
+}
+```
+
+Threat composite (documented, honest by construction):
+- **CRITICAL** — attack-capable gear seen in the last 10 min (deauth / evil-twin).
+- **ELEVATED** — any surveillance detection in the last 30 min, **or** coverage is weak.
+- **NOMINAL** — otherwise.
+
+The endpoint is cheap: it reads a static snapshot and in-memory state, never an
+upstream fetch, so the CYD's ~15 s poll is safe.
+
+---
+
+## Hardware
+
+- **Board:** ESP32-2432S028R ("Cheap Yellow Display"), 2.8" ILI9341 TFT,
+  XPT2046 resistive touch, onboard RGB LED.
+- Variants exist (micro-USB vs USB-C, resistive vs capacitive touch). This
+  sketch targets the common **resistive** micro-USB/USB-C ILI9341 board. If your
+  panel is a different controller, adjust the TFT_eSPI setup below.
+
+---
+
+## Libraries (Arduino Library Manager)
+
+- **TFT_eSPI** (Bodmer)
+- **XPT2046_Touchscreen** (Paul Stoffregen)
+- **ArduinoJson** v7 (Benoit Blanchon)
+
+Board support: **esp32 by Espressif** (Boards Manager). Select **ESP32 Dev Module**.
+
+### TFT_eSPI User_Setup for the CYD
+
+TFT_eSPI is configured at compile time. The simplest path is to edit
+`User_Setup.h` in the installed TFT_eSPI library and replace its body with:
+
+```cpp
+#define ILI9341_2_DRIVER            // CYD panel (try ILI9341_DRIVER if colours look wrong)
+
+#define TFT_WIDTH  240
+#define TFT_HEIGHT 320
+
+// ESP32-2432S028R display bus (VSPI)
+#define TFT_MISO 12
+#define TFT_MOSI 13
+#define TFT_SCLK 14
+#define TFT_CS   15
+#define TFT_DC    2
+#define TFT_RST  -1
+#define TFT_BL   21                 // backlight
+#define TFT_BACKLIGHT_ON HIGH
+
+#define LOAD_GLCD
+#define LOAD_FONT2
+#define LOAD_FONT4
+#define LOAD_FONT6
+#define LOAD_FONT7
+#define LOAD_GFXFF
+#define SMOOTH_FONT
+
+#define SPI_FREQUENCY       55000000
+#define SPI_READ_FREQUENCY  20000000
+#define SPI_TOUCH_FREQUENCY  2500000
+```
+
+> The touch controller runs on a **separate** SPI bus and is driven by the
+> `XPT2046_Touchscreen` library inside the sketch (pins 25/39/32/33/36), so you
+> do **not** enable `TOUCH_CS` in the TFT_eSPI setup.
+
+If your colours are inverted or the red/blue channels are swapped, switch
+between `ILI9341_DRIVER` and `ILI9341_2_DRIVER`, or add `#define TFT_INVERSION_ON`.
+
+---
+
+## Configure the sketch
+
+Edit the CONFIG block at the top of `cyd-console.ino`:
+
+```cpp
+const char* WIFI_SSID   = "YOUR_WIFI";
+const char* WIFI_PASS   = "YOUR_WIFI_PASSWORD";
+const char* FANGS_HOST  = "http://192.168.1.50:5173";  // your F.A.N.G.S host:port on the LAN
+const char* CONSOLE_PATH = "/api/console";
+const char* CONSOLE_TOKEN = "";   // must match CONSOLE_TOKEN on the server; "" if none
+const uint32_t POLL_MS = 15000;
+```
+
+`FANGS_HOST` is wherever the Vite server is reachable on your network — the dev
+server (`npm run dev`) or the preview server (`npm run build && npm run preview`),
+bound so the CYD can reach it (e.g. `--host`).
+
+---
+
+## Optional: lock the endpoint
+
+The console endpoint is open by default (handy on a trusted LAN). To require a
+token, set an environment variable on the server before starting it:
+
+```bash
+CONSOLE_TOKEN="pick-a-long-random-string" npm run dev
+```
+
+Then put the same value in `CONSOLE_TOKEN` in the sketch. The CYD sends it as
+`Authorization: Bearer <token>`; without it the server returns `401`.
+
+Keep the token out of version control — it is a device config value, not a
+committed secret.
+
+---
+
+## Flash
+
+1. Install the libraries and the TFT_eSPI User_Setup above.
+2. Open `cyd-console.ino`, fill in the CONFIG block.
+3. Board: **ESP32 Dev Module**. Select the CYD's serial port.
+4. Upload. On boot you'll see the **F.A.N.G.S / ACCESS GRANTED** splash while it
+   joins Wi-Fi (LED blinks amber), then the THREAT screen.
+
+---
+
+## Roadmap
+
+This is the display half. Next steps already planned for F.A.N.G.S:
+- deeper Spider Sense analytics (map detections to ATT&CK / Diamond, register
+  Spider Sense as a knowledge-graph sensor);
+- an optional field-sensor board that posts detections over HTTP (`/api/sensor`)
+  so a second CYD could act as a fixed 24/7 home sensor as well as a console.

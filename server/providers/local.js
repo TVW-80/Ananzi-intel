@@ -35,6 +35,7 @@ import { cyberNewsProxy } from './anansi/cyber-news.js';
 import { serviceStatusProxy } from './anansi/service-status.js';
 import { skyProxy } from './anansi/sky.js';
 import { flipperSerialProxy } from './anansi/flipper-serial.js';
+import { consoleProxy } from './anansi/console.js';
 import { n8nProxy } from './anansi/n8n.js';
 import { threatIntelProxy } from './anansi/threat-intel.js';
 import { incidentTimelineProxy } from './anansi/incident-timeline.js';
@@ -87,6 +88,7 @@ function localProviderPlugins({ realtime, gemini } = {}) {
     serviceStatusProxy(),
     copilotProxy(),
     skyProxy(),
+    consoleProxy(),
     keySetupEndpoint(),
   ];
 }
