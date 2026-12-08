@@ -44,6 +44,7 @@ export const KG_LABEL = Object.freeze({
 const SENSOR_LABELS = {
   honeypot: 'Honeypot', dshield: 'DShield', isc: 'DShield/ISC', mirage: 'Mirage',
   otx: 'OTX', threatfox: 'ThreatFox', urlhaus: 'URLhaus', greynoise: 'GreyNoise', abuseipdb: 'AbuseIPDB',
+  'spider sense': 'Spider Sense', spidersense: 'Spider Sense',
 };
 export function sensorLabel(source) {
   const raw = String(source == null ? '' : source).trim();
