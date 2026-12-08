@@ -15,7 +15,12 @@ import {
   parseMirage,
   normalizeVulncheckKev,
   normalizeEpss,
+  parseFeodoIps,
+  parseSslbl,
+  parseC2Intel,
+  normalizeThreatFox,
 } from '../anansi/attack-sources.js';
+import { buildC2Dossiers } from './c2.js';
 import {
   kevIndex,
   vulncheckIndex,
@@ -84,6 +89,7 @@ const TTL = Object.freeze({
   cverecord: 7 * 24 * HOUR,
   attack: 7 * 24 * HOUR,
   icsChanges: 6 * HOUR,
+  c2: HOUR,
   metasploitDate: 30 * 24 * HOUR,
 });
 // GitHub's unauthenticated search allows ~10 requests/minute: look up a few
@@ -117,6 +123,10 @@ export const VENOM_FEEDS = Object.freeze({
   metasploit: 'Rapid7 Metasploit modules',
   cverecord: 'CVE List (CVSS, CISA SSVC, fixes)',
   ics: 'CISA ICS advisories (CSAF)',
+  feodo: 'abuse.ch Feodo Tracker',
+  sslbl: 'abuse.ch SSLBL',
+  threatfox: 'abuse.ch ThreatFox',
+  c2intel: 'C2IntelFeeds',
 });
 
 const ghSearchUrl = (cve) =>
@@ -187,6 +197,21 @@ export function createVenomService({
     }
     if (!res.ok) throw new Error(`${new URL(url).host}: HTTP ${res.status}`);
     return res.text();
+  }
+  async function postJson(url, body, headers = {}) {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...headers,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`${new URL(url).host}: HTTP ${res.status}`);
+    return JSON.parse(await res.text());
   }
   const getJson = async (url, headers) =>
     JSON.parse(await getText(url, headers));
@@ -354,6 +379,10 @@ export function createVenomService({
       scan,
       attack,
       icsChanges,
+      feodo,
+      sslbl,
+      threatfox,
+      c2intel,
     ] = await Promise.all([
       feed('mirage', TTL.mirage, async () =>
         parseMirage(await getText(URLS.mirage), { limit: 5000 }),
@@ -394,7 +423,38 @@ export function createVenomService({
       feed('icsChanges', TTL.icsChanges, async () =>
         parseCsafChanges(await getText(`${CSAF_BASE}/changes.csv`)),
       ),
+      // C2 trackers for the Diamond Model dossiers (lists only; nothing is contacted)
+      feed('feodo', TTL.c2, async () =>
+        parseFeodoIps(await getJson(URLS.feodoIps)),
+      ),
+      feed('sslbl', TTL.c2, async () => {
+        const key = env('ABUSECH_AUTH_KEY');
+        return parseSslbl(
+          await getText(URLS.sslbl, key ? { 'Auth-Key': key } : {}),
+        );
+      }),
+      feed('threatfox', TTL.c2, async () => {
+        const key = env('ABUSECH_AUTH_KEY');
+        if (!key) return undefined;
+        return normalizeThreatFox(
+          await postJson(
+            URLS.threatfox,
+            { query: 'get_iocs', days: 1 },
+            { 'Auth-Key': key },
+          ),
+        );
+      }),
+      feed('c2intel', TTL.c2, async () =>
+        parseC2Intel(await getText(URLS.c2intel)),
+      ),
     ]);
+    for (const [id, f] of [
+      ['feodo', feodo],
+      ['sslbl', sslbl],
+      ['threatfox', threatfox],
+      ['c2intel', c2intel],
+    ])
+      if (f.error) errors.push(`${VENOM_FEEDS[id]}: ${f.error}`);
     let icsState = { errors: [], pending: 0 };
     if (Array.isArray(icsChanges.value))
       icsState = await refreshIcs(icsChanges.value);
@@ -618,6 +678,28 @@ export function createVenomService({
       scannerRows,
       attack: attack.value?.techniques?.size ? attack.value : null,
       icsAdvisories: [...ics.values()].map((v) => v.adv),
+      c2: {
+        feodo: feodo.value || [],
+        sslbl: sslbl.value || [],
+        threatfox: threatfox.value || [],
+        c2intel: c2intel.value || [],
+        status: Object.fromEntries(
+          [
+            ['feodo', feodo],
+            ['sslbl', sslbl],
+            ['threatfox', threatfox],
+            ['c2intel', c2intel],
+          ].map(([id, f]) => [
+            id,
+            {
+              label: VENOM_FEEDS[id],
+              status: f.status,
+              ...(id === 'threatfox' ? { keyEnv: 'ABUSECH_AUTH_KEY' } : {}),
+              ...times(f),
+            },
+          ]),
+        ),
+      },
       icsStatus: {
         status: icsChanges.status,
         advisories: ics.size,
@@ -744,6 +826,12 @@ export function createVenomService({
         basis:
           'CISA ICS advisories (CSAF) from the last two years, and honeypot hits on industrial protocols. Passive only.',
       },
+      c2Dossiers: base.c2
+        ? {
+            ...buildC2Dossiers({ ...base.c2, honeypot: rows }),
+            feeds: base.c2.status,
+          }
+        : null,
       entries,
       feeds: base.feeds,
       health,
@@ -769,6 +857,8 @@ export function createVenomService({
         'MISP warning lists (research scanners)',
         'MITRE ATT&CK® (Enterprise)',
         'CISA ICS advisories (CSAF)',
+        'abuse.ch Feodo Tracker, SSLBL, ThreatFox (when keyed)',
+        'C2IntelFeeds',
       ],
     };
   }

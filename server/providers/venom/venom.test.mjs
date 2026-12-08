@@ -318,3 +318,17 @@ test('OT lens: ICS advisories fetched incrementally, cached, linked to entries',
   assert.equal(again.ot.advisories, 1);
   assert.equal(calls.filter((u) => u.includes('icsma-26-335-02.json')).length, 0);
 });
+
+test('C2 dossiers: feeds load, ThreatFox is key-required, honeypot overlap counts', async () => {
+  const feodo = [{ ip_address: '1.1.1.10', port: 443, country: 'CN', malware: 'QakBot', last_online: '2026-12-06' }];
+  const routes = [...ROUTES, ['feodotracker', feodo], ['sslbl.abuse.ch', '# x\n2026-12-01,1.1.1.10,443\n'], ['C2IntelFeeds', '#ip,ioc\n9.9.9.9,Possible Cobalt Strike C2 IP\n']];
+  const svc = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z') });
+  const body = await svc.get();
+  const c2 = body.c2Dossiers;
+  assert.equal(c2.feeds.threatfox.status, 'key-required');
+  assert.equal(c2.feeds.feodo.status, 'ok');
+  assert.equal(c2.overlaps, 1);
+  assert.equal(c2.dossiers[0].family, 'QakBot');
+  assert.equal(c2.dossiers[0].corroborated, 1);
+  assert.equal(c2.dossiers[0].vertices.adversary.attribution, 'unattributed');
+});
