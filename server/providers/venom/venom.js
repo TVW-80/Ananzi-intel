@@ -40,6 +40,11 @@ import {
   prioritization,
 } from './evidence.js';
 import { cveRecordUrl, parseCveRecord } from './cve-record.js';
+import {
+  buildScannerIndex,
+  splitScanners,
+  gitSparseLists,
+} from './scanner-lists.js';
 import { createArsenalHistory } from './history.js';
 import { parseAddLog, gitRepoHistory } from './repo-history.js';
 import fs from 'node:fs';
@@ -124,6 +129,7 @@ export function createVenomService({
   clock = Date.now,
   history = null,
   nucleiHistory = null, // () => Promise<git log text>; null = per-CVE API lookups only
+  scannerLists = null, // () => Promise<[{name, list}]>; null = no research-scanner filter
 } = {}) {
   const env = (n) => String(envSource[n] || '').trim();
   const feeds = new Map(); // id -> { at, value, status, error }
@@ -269,38 +275,50 @@ export function createVenomService({
 
   async function build() {
     const errors = [];
-    const [mirage, kev, vulncheck, exploitdb, nuclei, metasploit, nucHist] =
-      await Promise.all([
-        feed('mirage', TTL.mirage, async () =>
-          parseMirage(await getText(URLS.mirage), { limit: 5000 }),
-        ),
-        feed('kev', TTL.kev, async () => kevIndex(await getJson(URLS.kev))),
-        feed('vulncheck', TTL.vulncheck, async () => {
-          const key = env('VULNCHECK_API_KEY');
-          if (!key) return undefined;
-          return vulncheckIndex(
-            normalizeVulncheckKev(
-              await getJson(URLS.vulncheckKev(2000), {
-                Authorization: `Bearer ${key}`,
-                Accept: 'application/json',
-              }),
-              2000,
-            ),
-          );
-        }),
-        feed('exploitdb', TTL.exploitdb, async () =>
-          exploitdbIndex(await getText(MILESTONE_URLS.exploitdb)),
-        ),
-        feed('nuclei', TTL.nuclei, async () =>
-          nucleiIndex(await getText(MILESTONE_URLS.nuclei)),
-        ),
-        feed('metasploit', TTL.metasploit, async () =>
-          metasploitIndex(await getJson(MILESTONE_URLS.metasploit)),
-        ),
-        feed('nucleiHistory', TTL.nuclei, async () =>
-          nucleiHistory ? parseAddLog(await nucleiHistory()) : undefined,
-        ),
-      ]);
+    const [
+      mirage,
+      kev,
+      vulncheck,
+      exploitdb,
+      nuclei,
+      metasploit,
+      nucHist,
+      scan,
+    ] = await Promise.all([
+      feed('mirage', TTL.mirage, async () =>
+        parseMirage(await getText(URLS.mirage), { limit: 5000 }),
+      ),
+      feed('kev', TTL.kev, async () => kevIndex(await getJson(URLS.kev))),
+      feed('vulncheck', TTL.vulncheck, async () => {
+        const key = env('VULNCHECK_API_KEY');
+        if (!key) return undefined;
+        return vulncheckIndex(
+          normalizeVulncheckKev(
+            await getJson(URLS.vulncheckKev(2000), {
+              Authorization: `Bearer ${key}`,
+              Accept: 'application/json',
+            }),
+            2000,
+          ),
+        );
+      }),
+      feed('exploitdb', TTL.exploitdb, async () =>
+        exploitdbIndex(await getText(MILESTONE_URLS.exploitdb)),
+      ),
+      feed('nuclei', TTL.nuclei, async () =>
+        nucleiIndex(await getText(MILESTONE_URLS.nuclei)),
+      ),
+      feed('metasploit', TTL.metasploit, async () =>
+        metasploitIndex(await getJson(MILESTONE_URLS.metasploit)),
+      ),
+      feed('nucleiHistory', TTL.nuclei, async () =>
+        nucleiHistory ? parseAddLog(await nucleiHistory()) : undefined,
+      ),
+      feed('scanners', TTL.nuclei, async () =>
+        scannerLists ? buildScannerIndex(await scannerLists()) : undefined,
+      ),
+    ]);
+    if (scan.error) errors.push(`research-scanner lists: ${scan.error}`);
     const nucleiHist =
       nucHist.value instanceof Map && nucHist.value.size ? nucHist.value : null;
     if (nucHist.error)
@@ -317,7 +335,12 @@ export function createVenomService({
     ])
       if (f.error) errors.push(`${VENOM_FEEDS[id]}: ${f.error}`);
 
-    const rows = mirage.value || [];
+    // Known research scanners are counted separately, not as attackers.
+    const scanIdx = scan.value?.ranges?.length ? scan.value : null;
+    const { attackers: rows, scanners: scannerRows } = splitScanners(
+      mirage.value || [],
+      scanIdx,
+    );
     // Enrich the CVEs in the world-wide ranking first (most-fired first).
     const world = buildArsenal({ mirage: rows, limit: 200 });
     const ranked = world.map((e) => e.cve);
@@ -507,6 +530,12 @@ export function createVenomService({
       nuclei: nucleiIdx,
       metasploit: msfIdx,
       nucleiHist,
+      scannerRows,
+      scannerFilter: {
+        status: scan.status,
+        lists: scanIdx ? scanIdx.lists : 0,
+        ranges: scanIdx ? scanIdx.ranges.length : 0,
+      },
       feeds: feedStatus,
       errors,
     };
@@ -516,6 +545,17 @@ export function createVenomService({
     const rows = countries
       ? filterArsenalByCountries(base.rows, countries)
       : base.rows;
+    const scanRows = countries
+      ? filterArsenalByCountries(base.scannerRows || [], countries)
+      : base.scannerRows || [];
+    const scanByCve = new Map();
+    for (const r of scanRows)
+      for (const cve of r.cves || []) {
+        const x = scanByCve.get(cve) || { ips: new Set(), lists: new Map() };
+        x.ips.add(r.ip);
+        x.lists.set(r.scanner, (x.lists.get(r.scanner) || 0) + 1);
+        scanByCve.set(cve, x);
+      }
     const pick = (m) =>
       new Map(
         [...m]
@@ -557,6 +597,12 @@ export function createVenomService({
         e.product ||= rec.value.product;
       }
       e.priority = prioritization(e);
+      const sc = scanByCve.get(e.cve);
+      e.researchScanners = {
+        count: sc ? sc.ips.size : 0,
+        lists: sc ? [...sc.lists].sort((a, b) => b[1] - a[1]).slice(0, 5) : [],
+        excludedFromShooters: true,
+      };
       e.timeline = buildTimeline(e, feedStates, CLOCK_MILESTONES);
       e.whyHot = whyHot(e, { now });
       e.signals = signalStack(e);
@@ -578,7 +624,13 @@ export function createVenomService({
         note: 'Honeypot activity is a rolling 7-day window; earlier activity is not visible.',
       },
       region: countries ? { countries } : { countries: null, label: 'World' },
-      summary: arsenalSummary(entries, { now: clock(), mirage: rows }),
+      summary: {
+        ...arsenalSummary(entries, { now: clock(), mirage: rows }),
+        researchScanners: new Set(
+          scanRows.filter((r) => r.cves?.length).map((r) => r.ip),
+        ).size,
+      },
+      scannerFilter: base.scannerFilter,
       entries,
       feeds: base.feeds,
       health,
@@ -590,7 +642,7 @@ export function createVenomService({
       },
       errors: base.errors,
       honesty:
-        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC, advisory and template/module dates fill in over time. Each timeline event has a state: "found", "not_found" (checked, not there), "pending" (not looked up yet), "error" (source down), "not_configured" (optional key missing); "undated" means found but its date is still being looked up. Evidence classes: observed (our honeypots), confirmed (authoritative catalog), reported (third-party claim), inferred (V.E.N.O.M correlation). A Nuclei template landing before honeypot hits is a lead, not proof of cause.',
+        'Countries come from the attacker IP’s registration (country-level). Honeypot dates are bounded by Mirage’s rolling 7-day window. PoC, advisory and template/module dates fill in over time. Each timeline event has a state: "found", "not_found" (checked, not there), "pending" (not looked up yet), "error" (source down), "not_configured" (optional key missing); "undated" means found but its date is still being looked up. Evidence classes: observed (our honeypots), confirmed (authoritative catalog), reported (third-party claim), inferred (V.E.N.O.M correlation). A Nuclei template landing before honeypot hits is a lead, not proof of cause. Known research scanners (MISP warning lists: Shodan, Censys, Shadowserver, universities…) are counted separately and not as attackers.',
       credits: [
         'OffSeq Mirage (CC BY 4.0)',
         'CISA KEV',
@@ -601,6 +653,7 @@ export function createVenomService({
         'ProjectDiscovery nuclei-templates (MIT)',
         'Rapid7 Metasploit Framework (BSD)',
         'CVE Program (CVE List; CISA ADP vulnrichment)',
+        'MISP warning lists (research scanners)',
       ],
     };
   }
@@ -694,6 +747,14 @@ export function defaultArsenalHistory(
 export function venomProxy() {
   const middleware = createVenomMiddleware({
     history: defaultArsenalHistory(),
+    scannerLists: gitSparseLists({
+      dir: nodePath.join(
+        process.cwd(),
+        '.gev-cache',
+        'venom',
+        'misp-warninglists',
+      ),
+    }),
     nucleiHistory: gitRepoHistory({
       dir: nodePath.join(
         process.cwd(),

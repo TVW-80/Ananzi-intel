@@ -266,3 +266,20 @@ test('CVE List records feed prioritization; 404 means "no record", not an error'
   assert.equal(b.cveRecord, null, '404 → no record');
   assert.equal(body.feeds.cverecord.status, 'ok');
 });
+
+test('research scanners are counted separately, not as shooters', async () => {
+  const svc = createVenomService({
+    fetchImpl: fakeFetch(ROUTES),
+    envSource: {},
+    clock: () => Date.parse('2026-12-07T12:00:00Z'),
+    scannerLists: async () => [{ name: 'Example research scanner', list: ['2.2.2.0/24'] }],
+  });
+  const body = await svc.get();
+  const a = body.entries.find((e) => e.cve === 'CVE-2024-3400');
+  assert.equal(a.shooters, 1, 'the 2.2.2.20 scanner is no longer a shooter');
+  assert.equal(a.researchScanners.count, 1);
+  assert.equal(a.researchScanners.lists[0][0], 'Example research scanner');
+  assert.equal(body.entries.some((e) => e.cve === 'CVE-2024-6387'), false, 'a CVE fired only by a scanner is not "in use"');
+  assert.equal(body.summary.researchScanners, 1);
+  assert.equal(body.scannerFilter.lists, 1);
+});
