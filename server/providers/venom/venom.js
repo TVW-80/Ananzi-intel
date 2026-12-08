@@ -45,6 +45,13 @@ import {
   splitScanners,
   gitSparseLists,
 } from './scanner-lists.js';
+import {
+  ATTACK_URL,
+  PYRAMID_OF_PAIN,
+  compactAttack,
+  heatMap,
+  huntStarter,
+} from './attack-catalog.js';
 import { createArsenalHistory } from './history.js';
 import { parseAddLog, gitRepoHistory } from './repo-history.js';
 import fs from 'node:fs';
@@ -67,6 +74,7 @@ const TTL = Object.freeze({
   // a file's first-commit date never changes once known
   nucleiDate: 30 * 24 * HOUR,
   cverecord: 7 * 24 * HOUR,
+  attack: 7 * 24 * HOUR,
   metasploitDate: 30 * 24 * HOUR,
 });
 // GitHub's unauthenticated search allows ~10 requests/minute: look up a few
@@ -144,12 +152,12 @@ export function createVenomService({
   let snapshot = null; // { at, base }
   let inflight = null;
 
-  async function getText(url, headers = {}) {
+  async function getText(url, headers = {}, timeoutMs = TIMEOUT_MS) {
     let res;
     try {
       res = await fetchImpl(url, {
         headers: { 'User-Agent': USER_AGENT, Accept: '*/*', ...headers },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (err) {
       throw new Error(
@@ -284,6 +292,7 @@ export function createVenomService({
       metasploit,
       nucHist,
       scan,
+      attack,
     ] = await Promise.all([
       feed('mirage', TTL.mirage, async () =>
         parseMirage(await getText(URLS.mirage), { limit: 5000 }),
@@ -317,7 +326,12 @@ export function createVenomService({
       feed('scanners', TTL.nuclei, async () =>
         scannerLists ? buildScannerIndex(await scannerLists()) : undefined,
       ),
+      // ~55 MB once a week, compacted right away
+      feed('attack', TTL.attack, async () =>
+        compactAttack(JSON.parse(await getText(ATTACK_URL, {}, 120_000))),
+      ),
     ]);
+    if (attack.error) errors.push(`MITRE ATT&CK: ${attack.error}`);
     if (scan.error) errors.push(`research-scanner lists: ${scan.error}`);
     const nucleiHist =
       nucHist.value instanceof Map && nucHist.value.size ? nucHist.value : null;
@@ -531,6 +545,7 @@ export function createVenomService({
       metasploit: msfIdx,
       nucleiHist,
       scannerRows,
+      attack: attack.value?.techniques?.size ? attack.value : null,
       scannerFilter: {
         status: scan.status,
         lists: scanIdx ? scanIdx.lists : 0,
@@ -597,6 +612,10 @@ export function createVenomService({
         e.product ||= rec.value.product;
       }
       e.priority = prioritization(e);
+      e.hunt =
+        base.attack && entries.indexOf(e) < 10
+          ? huntStarter(e, base.attack)
+          : null;
       const sc = scanByCve.get(e.cve);
       e.researchScanners = {
         count: sc ? sc.ips.size : 0,
@@ -631,6 +650,8 @@ export function createVenomService({
         ).size,
       },
       scannerFilter: base.scannerFilter,
+      attackHeatMap: base.attack ? heatMap(rows, base.attack) : null,
+      pyramidOfPain: PYRAMID_OF_PAIN,
       entries,
       feeds: base.feeds,
       health,
@@ -654,6 +675,7 @@ export function createVenomService({
         'Rapid7 Metasploit Framework (BSD)',
         'CVE Program (CVE List; CISA ADP vulnrichment)',
         'MISP warning lists (research scanners)',
+        'MITRE ATT&CK® (Enterprise)',
       ],
     };
   }

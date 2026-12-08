@@ -283,3 +283,17 @@ test('research scanners are counted separately, not as shooters', async () => {
   assert.equal(body.summary.researchScanners, 1);
   assert.equal(body.scannerFilter.lists, 1);
 });
+
+test('ATT&CK heat map + hunt starters in the response', async () => {
+  const { readFileSync } = await import('node:fs');
+  const mini = readFileSync(new URL('./fixtures/attack-mini.json', import.meta.url), 'utf8');
+  const routes = [...ROUTES, ['attack-stix-data', mini]];
+  const svc = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z') });
+  const body = await svc.get();
+  assert.ok(body.attackHeatMap.columns.some((c) => c.tactic === 'initial-access'));
+  assert.equal(body.entries[0].hunt.technique.id, 'T1190');
+  assert.equal(body.pyramidOfPain.length, 6);
+  const down = await createVenomService({ fetchImpl: fakeFetch(ROUTES), envSource: {}, clock: () => 0 }).get();
+  assert.equal(down.attackHeatMap, null, 'no catalog → no heat map, never a fake one');
+  assert.equal(down.entries[0].hunt, null);
+});
