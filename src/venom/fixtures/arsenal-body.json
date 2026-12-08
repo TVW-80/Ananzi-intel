@@ -1,0 +1,1204 @@
+{
+ "schemaVersion": "1.0",
+ "status": "ok",
+ "updatedAt": "2026-12-07T12:00:00.000Z",
+ "observationWindow": {
+  "source": "OffSeq Mirage honeypot (CC BY 4.0)",
+  "days": 7,
+  "note": "Honeypot activity is a rolling 7-day window; earlier activity is not visible."
+ },
+ "region": {
+  "countries": null,
+  "label": "World"
+ },
+ "summary": {
+  "cvesInUse": 2,
+  "kevInUse": 1,
+  "ransomwareInUse": 1,
+  "withPublicPoc": 0,
+  "withExploitDb": 0,
+  "withNucleiTemplate": 0,
+  "withMetasploitModule": 0,
+  "newlyArmed": 0,
+  "shooters": 2,
+  "researchScanners": 0
+ },
+ "scannerFilter": {
+  "status": "key-required",
+  "lists": 0,
+  "ranges": 0
+ },
+ "attackHeatMap": null,
+ "pyramidOfPain": [
+  {
+   "level": 1,
+   "type": "Hash values",
+   "pain": "trivial",
+   "shelfLife": "hours"
+  },
+  {
+   "level": 2,
+   "type": "IP addresses",
+   "pain": "easy",
+   "shelfLife": "days"
+  },
+  {
+   "level": 3,
+   "type": "Domain names",
+   "pain": "simple",
+   "shelfLife": "days to weeks"
+  },
+  {
+   "level": 4,
+   "type": "Network/host artifacts",
+   "pain": "annoying",
+   "shelfLife": "weeks"
+  },
+  {
+   "level": 5,
+   "type": "Tools",
+   "pain": "challenging",
+   "shelfLife": "months"
+  },
+  {
+   "level": 6,
+   "type": "TTPs",
+   "pain": "tough",
+   "shelfLife": "months to years"
+  }
+ ],
+ "ot": {
+  "advisories": 0,
+  "pending": 0,
+  "status": "error",
+  "cvesInUse": [],
+  "sectors90d": [],
+  "protocols": [
+   {
+    "id": "modbus",
+    "name": "Modbus/TCP",
+    "ports": [
+     502
+    ],
+    "use": "PLCs and RTUs: read/write coils and registers",
+    "shooters": 1,
+    "hits": 10,
+    "countries": [
+     [
+      "FR",
+      1
+     ]
+    ]
+   }
+  ],
+  "basis": "CISA ICS advisories (CSAF) from the last two years, and honeypot hits on industrial protocols. Passive only."
+ },
+ "c2Dossiers": {
+  "dossiers": [
+   {
+    "family": "QakBot",
+    "dualUse": false,
+    "vertices": {
+     "adversary": {
+      "attribution": "unattributed",
+      "note": "Public trackers list servers, not operators. No actor is inferred."
+     },
+     "capability": {
+      "family": "QakBot",
+      "kind": "malware C2"
+     },
+     "infrastructure": {
+      "servers": 1,
+      "countries": [
+       {
+        "cc": "CN",
+        "servers": 1
+       }
+      ],
+      "ports": [
+       {
+        "port": 443,
+        "servers": 1
+       }
+      ],
+      "lastSeen": "2026-12-06",
+      "countryUnknown": 0
+     },
+     "victim": {
+      "scope": "Ananzi honeypot sensors only",
+      "sensorOverlap": 1,
+      "sensorHits": 40
+     }
+    },
+    "sources": [
+     {
+      "name": "Feodo Tracker",
+      "servers": 1
+     }
+    ],
+    "confidence": "low",
+    "corroborated": 0,
+    "basis": "1 server on Feodo Tracker; 1 also hit our sensors."
+   }
+  ],
+  "families": 1,
+  "servers": 1,
+  "overlaps": 1,
+  "basis": "Diamond Model. Capability and infrastructure come from public C2 trackers. The victim vertex is only our own honeypot sensors. The adversary vertex is never inferred: correlation is a lead, not attribution. Passive only.",
+  "feeds": {
+   "feodo": {
+    "label": "abuse.ch Feodo Tracker",
+    "status": "ok",
+    "lastSuccess": "2026-12-07T12:00:00.000Z",
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": null
+   },
+   "sslbl": {
+    "label": "abuse.ch SSLBL",
+    "status": "error",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": "sslbl.abuse.ch: HTTP 404"
+   },
+   "threatfox": {
+    "label": "abuse.ch ThreatFox",
+    "status": "key-required",
+    "keyEnv": "ABUSECH_AUTH_KEY",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": null
+   },
+   "c2intel": {
+    "label": "C2IntelFeeds",
+    "status": "error",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": "raw.githubusercontent.com: HTTP 404"
+   }
+  }
+ },
+ "entries": [
+  {
+   "cve": "CVE-2024-3400",
+   "name": "PAN-OS",
+   "vendor": "Palo Alto Networks",
+   "product": "PAN-OS",
+   "shooters": 2,
+   "hits": 50,
+   "countries": [
+    {
+     "key": "CN",
+     "count": 1
+    },
+    {
+     "key": "FR",
+     "count": 1
+    }
+   ],
+   "asns": [
+    {
+     "key": "AS16276 OVH",
+     "count": 1
+    },
+    {
+     "key": "AS4134 China Telecom",
+     "count": 1
+    }
+   ],
+   "services": [
+    {
+     "key": "https",
+     "count": 2
+    },
+    {
+     "key": "modbus",
+     "count": 1
+    }
+   ],
+   "techniques": [
+    {
+     "key": "T1190",
+     "count": 2
+    }
+   ],
+   "honeypot": {
+    "firstSeen": "2026-12-01T04:00:00Z",
+    "lastSeen": "2026-12-06T10:00:00Z",
+    "source": "OffSeq Mirage (CC BY 4.0)"
+   },
+   "kev": {
+    "listed": true,
+    "dateAdded": "2024-04-12",
+    "ransomware": true
+   },
+   "vulncheck": null,
+   "ransomware": true,
+   "epss": {
+    "score": 0.97,
+    "percentile": 0.999
+   },
+   "poc": {
+    "checked": true,
+    "count": 0,
+    "firstCreated": "",
+    "top": []
+   },
+   "exploitdb": {
+    "status": "unknown",
+    "date": "",
+    "count": 0,
+    "items": []
+   },
+   "nuclei": {
+    "status": "unknown",
+    "date": "",
+    "severity": "",
+    "path": ""
+   },
+   "metasploit": {
+    "status": "unknown",
+    "date": "",
+    "modules": []
+   },
+   "armed": false,
+   "clock": {
+    "anchor": {
+     "id": "kev",
+     "date": "2024-04-12"
+    },
+    "steps": [
+     {
+      "id": "kev",
+      "label": "Added to CISA KEV",
+      "source": "CISA KEV",
+      "date": "2024-04-12",
+      "day": 0
+     },
+     {
+      "id": "honeypot",
+      "label": "Seen firing at honeypots",
+      "source": "OffSeq Mirage (7-day window)",
+      "date": "2026-12-01",
+      "day": 963
+     }
+    ],
+    "undated": [],
+    "absent": [
+     {
+      "id": "poc",
+      "label": "First public PoC repo",
+      "source": "GitHub search"
+     }
+    ],
+    "unknown": [
+     {
+      "id": "disclosed",
+      "label": "Publicly disclosed",
+      "source": "GitHub Security Advisory"
+     },
+     {
+      "id": "exploitdb",
+      "label": "Exploit-DB entry published",
+      "source": "Exploit-DB"
+     },
+     {
+      "id": "nuclei",
+      "label": "Nuclei template landed (mass scanning)",
+      "source": "ProjectDiscovery nuclei-templates"
+     },
+     {
+      "id": "metasploit",
+      "label": "Metasploit module added (point-and-click)",
+      "source": "Rapid7 metasploit-framework"
+     },
+     {
+      "id": "vulncheck",
+      "label": "Exploitation reported",
+      "source": "VulnCheck KEV"
+     }
+    ],
+    "noPublicPoc": true,
+    "daysToPoc": null,
+    "daysToNuclei": null,
+    "daysToMetasploit": null,
+    "daysToHoneypot": null,
+    "nucleiToHoneypotDays": null,
+    "honeypotIsWindowBound": true
+   },
+   "momentum": {
+    "scope": "world",
+    "state": "insufficient_history",
+    "historyDays": 0
+   },
+   "trend": [],
+   "cveRecord": {
+    "published": "2024-04-12",
+    "state": "PUBLISHED",
+    "vendor": "Palo Alto Networks",
+    "product": "PAN-OS",
+    "cvss": {
+     "version": "3.1",
+     "score": 10,
+     "severity": "CRITICAL",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "attackVector": "N",
+     "privilegesRequired": "N",
+     "userInteraction": "N",
+     "impact": {
+      "confidentiality": "H",
+      "integrity": "H",
+      "availability": "H"
+     },
+     "source": "CNA"
+    },
+    "ssvc": {
+     "exploitation": "active",
+     "automatable": "yes",
+     "technicalImpact": "total",
+     "assessedAt": "2024-04-17",
+     "source": "CISA-ADP (SSVC)"
+    },
+    "patch": "available"
+   },
+   "ics": [],
+   "priority": {
+    "exploitability": {
+     "level": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "automatable": "yes",
+     "basis": "Network, no privileges, no user interaction (AV:N/PR:N/UI:N)."
+    },
+    "activeExploitation": {
+     "level": "yes",
+     "sources": [
+      "honeypot (observed)",
+      "CISA KEV (confirmed)",
+      "CISA SSVC: active"
+     ]
+    },
+    "assetValue": {
+     "level": "not_applicable",
+     "basis": "Depends on your own systems; V.E.N.O.M has no asset inventory."
+    },
+    "impact": {
+     "level": "critical",
+     "cvss": 10,
+     "severity": "CRITICAL",
+     "cia": {
+      "confidentiality": "H",
+      "integrity": "H",
+      "availability": "H"
+     },
+     "technicalImpact": "total"
+    },
+    "patch": {
+     "state": "available",
+     "source": "CVE record (affected versions)"
+    },
+    "severityLikelihood": {
+     "quadrant": "severe_and_likely",
+     "severity": 10,
+     "likelihood": 0.97,
+     "thresholds": {
+      "cvss": 7,
+      "epss": 0.1
+     },
+     "basis": "CVSS measures severity; EPSS estimates the chance of exploitation in the next 30 days. Neither is risk on its own."
+    }
+   },
+   "hunt": null,
+   "researchScanners": {
+    "count": 0,
+    "lists": [],
+    "excludedFromShooters": true
+   },
+   "timeline": [
+    {
+     "id": "kev",
+     "label": "Added to CISA KEV",
+     "source": "CISA KEV",
+     "state": "found",
+     "freshness": "fresh",
+     "date": "2024-04-12",
+     "undated": false,
+     "day": 0,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Listed in the CISA Known Exploited Vulnerabilities catalog",
+     "killChain": "Exploitation",
+     "attack": "T1190",
+     "link": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=CVE-2024-3400"
+    },
+    {
+     "id": "honeypot",
+     "label": "Seen firing at honeypots",
+     "source": "OffSeq Mirage (7-day window)",
+     "state": "found",
+     "freshness": "fresh",
+     "date": "2026-12-01",
+     "undated": false,
+     "day": 963,
+     "evidenceClass": "observed",
+     "confidence": "high",
+     "basis": "Exploit attempts recorded by OffSeq Mirage honeypots (7-day window)",
+     "killChain": "Exploitation",
+     "attack": "T1190",
+     "link": "https://feeds.offseq.com/mirage-feed/latest/attackers-7d.csv"
+    },
+    {
+     "id": "disclosed",
+     "label": "Publicly disclosed",
+     "source": "GitHub Security Advisory",
+     "state": "pending",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Published GitHub security advisory",
+     "killChain": null,
+     "attack": null,
+     "link": null
+    },
+    {
+     "id": "poc",
+     "label": "First public PoC repo",
+     "source": "GitHub search",
+     "state": "not_found",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "reported",
+     "confidence": "medium",
+     "basis": "A public repository claims a proof of concept; it may be fake, broken or mislabeled",
+     "killChain": "Weaponization",
+     "attack": "T1588.005",
+     "link": null
+    },
+    {
+     "id": "exploitdb",
+     "label": "Exploit-DB entry published",
+     "source": "Exploit-DB",
+     "state": "error",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Curated Exploit-DB archive entry",
+     "killChain": "Weaponization",
+     "attack": "T1588.005",
+     "link": null
+    },
+    {
+     "id": "nuclei",
+     "label": "Nuclei template landed (mass scanning)",
+     "source": "ProjectDiscovery nuclei-templates",
+     "state": "error",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Template in the ProjectDiscovery nuclei-templates repository",
+     "killChain": "Weaponization",
+     "attack": "T1595.002",
+     "link": null
+    },
+    {
+     "id": "metasploit",
+     "label": "Metasploit module added (point-and-click)",
+     "source": "Rapid7 metasploit-framework",
+     "state": "error",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Module in the Rapid7 Metasploit Framework",
+     "killChain": "Weaponization",
+     "attack": "T1588.002",
+     "link": null
+    },
+    {
+     "id": "vulncheck",
+     "label": "Exploitation reported",
+     "source": "VulnCheck KEV",
+     "state": "not_configured",
+     "freshness": "fresh",
+     "reason": "key-required",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "reported",
+     "confidence": "medium",
+     "basis": "VulnCheck KEV aggregates public exploitation reports",
+     "killChain": "Exploitation",
+     "attack": "T1190",
+     "link": null
+    }
+   ],
+   "whyHot": [
+    {
+     "signal": "observed_pressure",
+     "text": "2 attacker IPs fired it at honeypots (50 hits, 2 countries)",
+     "evidenceClass": "observed"
+    },
+    {
+     "signal": "confirmed_exploitation",
+     "text": "In CISA KEV; known ransomware use",
+     "evidenceClass": "confirmed"
+    },
+    {
+     "signal": "forecast_pressure",
+     "text": "EPSS 97.0% chance of exploitation in the next 30 days (top 0.1%)",
+     "evidenceClass": "inferred"
+    }
+   ],
+   "signals": {
+    "observedPressure": {
+     "shooters": 2,
+     "hits": 50,
+     "countries": 2,
+     "asns": 2
+    },
+    "weaponAvailability": {
+     "available": [],
+     "count": 0
+    },
+    "momentum": {
+     "state": "insufficient_history",
+     "change": null,
+     "pct": null,
+     "scope": "world"
+    },
+    "confirmedExploitation": {
+     "kev": true,
+     "reported": false,
+     "ransomware": true
+    },
+    "forecastPressure": {
+     "epss": 0.97,
+     "percentile": 0.999,
+     "horizonDays": 30
+    }
+   },
+   "confidence": {
+    "timeliness": {
+     "level": "high",
+     "ageDays": 1,
+     "basis": "Days since the last honeypot hit (IOC-level intelligence ages fast)."
+    },
+    "relevance": {
+     "level": "medium",
+     "basis": "World-wide view; pick a region or add your stack to tailor it."
+    },
+    "accuracy": {
+     "level": "high",
+     "corroboration": 2,
+     "sources": [
+      "honeypot",
+      "kev"
+     ],
+     "basis": "Independent sources agreeing on exploitation; reported claims count less than observed or confirmed ones."
+    },
+    "overall": "medium",
+    "action": "monitor"
+   }
+  },
+  {
+   "cve": "CVE-2024-6387",
+   "name": "",
+   "vendor": "",
+   "product": "",
+   "shooters": 1,
+   "hits": 10,
+   "countries": [
+    {
+     "key": "FR",
+     "count": 1
+    }
+   ],
+   "asns": [
+    {
+     "key": "AS16276 OVH",
+     "count": 1
+    }
+   ],
+   "services": [
+    {
+     "key": "https",
+     "count": 1
+    },
+    {
+     "key": "modbus",
+     "count": 1
+    }
+   ],
+   "techniques": [
+    {
+     "key": "T1190",
+     "count": 1
+    }
+   ],
+   "honeypot": {
+    "firstSeen": "2026-12-02T00:00:00Z",
+    "lastSeen": "2026-12-05T00:00:00Z",
+    "source": "OffSeq Mirage (CC BY 4.0)"
+   },
+   "kev": {
+    "listed": false
+   },
+   "vulncheck": null,
+   "ransomware": false,
+   "epss": null,
+   "poc": {
+    "checked": true,
+    "count": 0,
+    "firstCreated": "",
+    "top": []
+   },
+   "exploitdb": {
+    "status": "unknown",
+    "date": "",
+    "count": 0,
+    "items": []
+   },
+   "nuclei": {
+    "status": "unknown",
+    "date": "",
+    "severity": "",
+    "path": ""
+   },
+   "metasploit": {
+    "status": "unknown",
+    "date": "",
+    "modules": []
+   },
+   "armed": false,
+   "clock": {
+    "anchor": {
+     "id": "honeypot",
+     "date": "2026-12-02"
+    },
+    "steps": [
+     {
+      "id": "honeypot",
+      "label": "Seen firing at honeypots",
+      "source": "OffSeq Mirage (7-day window)",
+      "date": "2026-12-02",
+      "day": 0
+     }
+    ],
+    "undated": [],
+    "absent": [
+     {
+      "id": "poc",
+      "label": "First public PoC repo",
+      "source": "GitHub search"
+     }
+    ],
+    "unknown": [
+     {
+      "id": "disclosed",
+      "label": "Publicly disclosed",
+      "source": "GitHub Security Advisory"
+     },
+     {
+      "id": "exploitdb",
+      "label": "Exploit-DB entry published",
+      "source": "Exploit-DB"
+     },
+     {
+      "id": "nuclei",
+      "label": "Nuclei template landed (mass scanning)",
+      "source": "ProjectDiscovery nuclei-templates"
+     },
+     {
+      "id": "metasploit",
+      "label": "Metasploit module added (point-and-click)",
+      "source": "Rapid7 metasploit-framework"
+     },
+     {
+      "id": "vulncheck",
+      "label": "Exploitation reported",
+      "source": "VulnCheck KEV"
+     },
+     {
+      "id": "kev",
+      "label": "Added to CISA KEV",
+      "source": "CISA KEV"
+     }
+    ],
+    "noPublicPoc": true,
+    "daysToPoc": null,
+    "daysToNuclei": null,
+    "daysToMetasploit": null,
+    "daysToHoneypot": null,
+    "nucleiToHoneypotDays": null,
+    "honeypotIsWindowBound": true
+   },
+   "momentum": {
+    "scope": "world",
+    "state": "insufficient_history",
+    "historyDays": 0
+   },
+   "trend": [],
+   "cveRecord": null,
+   "ics": [],
+   "priority": {
+    "exploitability": {
+     "level": "high",
+     "vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+     "automatable": "yes",
+     "basis": "Network, no privileges, no user interaction (AV:N/PR:N/UI:N)."
+    },
+    "activeExploitation": {
+     "level": "yes",
+     "sources": [
+      "honeypot (observed)",
+      "CISA SSVC: active"
+     ]
+    },
+    "assetValue": {
+     "level": "not_applicable",
+     "basis": "Depends on your own systems; V.E.N.O.M has no asset inventory."
+    },
+    "impact": {
+     "level": "critical",
+     "cvss": 10,
+     "severity": "CRITICAL",
+     "cia": {
+      "confidentiality": "H",
+      "integrity": "H",
+      "availability": "H"
+     },
+     "technicalImpact": "total"
+    },
+    "patch": {
+     "state": "available",
+     "source": "CVE record (affected versions)"
+    },
+    "severityLikelihood": {
+     "quadrant": "unscored",
+     "severity": 10,
+     "likelihood": null,
+     "thresholds": {
+      "cvss": 7,
+      "epss": 0.1
+     },
+     "basis": "CVSS measures severity; EPSS estimates the chance of exploitation in the next 30 days. Neither is risk on its own."
+    }
+   },
+   "hunt": null,
+   "researchScanners": {
+    "count": 0,
+    "lists": [],
+    "excludedFromShooters": true
+   },
+   "timeline": [
+    {
+     "id": "honeypot",
+     "label": "Seen firing at honeypots",
+     "source": "OffSeq Mirage (7-day window)",
+     "state": "found",
+     "freshness": "fresh",
+     "date": "2026-12-02",
+     "undated": false,
+     "day": 0,
+     "evidenceClass": "observed",
+     "confidence": "high",
+     "basis": "Exploit attempts recorded by OffSeq Mirage honeypots (7-day window)",
+     "killChain": "Exploitation",
+     "attack": "T1190",
+     "link": "https://feeds.offseq.com/mirage-feed/latest/attackers-7d.csv"
+    },
+    {
+     "id": "disclosed",
+     "label": "Publicly disclosed",
+     "source": "GitHub Security Advisory",
+     "state": "pending",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Published GitHub security advisory",
+     "killChain": null,
+     "attack": null,
+     "link": null
+    },
+    {
+     "id": "poc",
+     "label": "First public PoC repo",
+     "source": "GitHub search",
+     "state": "not_found",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "reported",
+     "confidence": "medium",
+     "basis": "A public repository claims a proof of concept; it may be fake, broken or mislabeled",
+     "killChain": "Weaponization",
+     "attack": "T1588.005",
+     "link": null
+    },
+    {
+     "id": "exploitdb",
+     "label": "Exploit-DB entry published",
+     "source": "Exploit-DB",
+     "state": "error",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Curated Exploit-DB archive entry",
+     "killChain": "Weaponization",
+     "attack": "T1588.005",
+     "link": null
+    },
+    {
+     "id": "nuclei",
+     "label": "Nuclei template landed (mass scanning)",
+     "source": "ProjectDiscovery nuclei-templates",
+     "state": "error",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Template in the ProjectDiscovery nuclei-templates repository",
+     "killChain": "Weaponization",
+     "attack": "T1595.002",
+     "link": null
+    },
+    {
+     "id": "metasploit",
+     "label": "Metasploit module added (point-and-click)",
+     "source": "Rapid7 metasploit-framework",
+     "state": "error",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Module in the Rapid7 Metasploit Framework",
+     "killChain": "Weaponization",
+     "attack": "T1588.002",
+     "link": null
+    },
+    {
+     "id": "vulncheck",
+     "label": "Exploitation reported",
+     "source": "VulnCheck KEV",
+     "state": "not_configured",
+     "freshness": "fresh",
+     "reason": "key-required",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "reported",
+     "confidence": "medium",
+     "basis": "VulnCheck KEV aggregates public exploitation reports",
+     "killChain": "Exploitation",
+     "attack": "T1190",
+     "link": null
+    },
+    {
+     "id": "kev",
+     "label": "Added to CISA KEV",
+     "source": "CISA KEV",
+     "state": "not_found",
+     "freshness": "fresh",
+     "date": null,
+     "undated": false,
+     "day": null,
+     "evidenceClass": "confirmed",
+     "confidence": "high",
+     "basis": "Listed in the CISA Known Exploited Vulnerabilities catalog",
+     "killChain": "Exploitation",
+     "attack": "T1190",
+     "link": null
+    }
+   ],
+   "whyHot": [
+    {
+     "signal": "observed_pressure",
+     "text": "1 attacker IP fired it at honeypots (10 hits, 1 country)",
+     "evidenceClass": "observed"
+    }
+   ],
+   "signals": {
+    "observedPressure": {
+     "shooters": 1,
+     "hits": 10,
+     "countries": 1,
+     "asns": 1
+    },
+    "weaponAvailability": {
+     "available": [],
+     "count": 0
+    },
+    "momentum": {
+     "state": "insufficient_history",
+     "change": null,
+     "pct": null,
+     "scope": "world"
+    },
+    "confirmedExploitation": {
+     "kev": false,
+     "reported": false,
+     "ransomware": false
+    },
+    "forecastPressure": null
+   },
+   "confidence": {
+    "timeliness": {
+     "level": "high",
+     "ageDays": 2,
+     "basis": "Days since the last honeypot hit (IOC-level intelligence ages fast)."
+    },
+    "relevance": {
+     "level": "medium",
+     "basis": "World-wide view; pick a region or add your stack to tailor it."
+    },
+    "accuracy": {
+     "level": "medium",
+     "corroboration": 1,
+     "sources": [
+      "honeypot"
+     ],
+     "basis": "Independent sources agreeing on exploitation; reported claims count less than observed or confirmed ones."
+    },
+    "overall": "medium",
+    "action": "monitor"
+   }
+  }
+ ],
+ "feeds": {
+  "mirage": {
+   "label": "OffSeq Mirage honeypot (CC BY 4.0)",
+   "status": "ok",
+   "updatedAt": "2026-12-07T12:00:00.000Z",
+   "lastSuccess": "2026-12-07T12:00:00.000Z",
+   "lastAttempt": "2026-12-07T12:00:00.000Z",
+   "error": null
+  },
+  "kev": {
+   "label": "CISA KEV",
+   "status": "ok",
+   "lastSuccess": "2026-12-07T12:00:00.000Z",
+   "lastAttempt": "2026-12-07T12:00:00.000Z",
+   "error": null
+  },
+  "vulncheck": {
+   "label": "VulnCheck KEV",
+   "status": "key-required",
+   "keyEnv": "VULNCHECK_API_KEY",
+   "lastSuccess": null,
+   "lastAttempt": "2026-12-07T12:00:00.000Z",
+   "error": null
+  },
+  "epss": {
+   "label": "FIRST EPSS",
+   "status": "ok",
+   "checked": 2,
+   "of": 2
+  },
+  "poc": {
+   "label": "GitHub PoC search",
+   "status": "ok",
+   "checked": 2,
+   "of": 2,
+   "keyEnv": "GITHUB_TOKEN"
+  },
+  "ghsa": {
+   "label": "GitHub Security Advisories",
+   "status": "partial",
+   "checked": 0,
+   "of": 2
+  },
+  "cverecord": {
+   "label": "CVE List (CVSS, CISA SSVC, fixes)",
+   "status": "ok",
+   "checked": 2,
+   "of": 2
+  },
+  "exploitdb": {
+   "label": "Exploit-DB",
+   "status": "error",
+   "lastSuccess": null,
+   "lastAttempt": "2026-12-07T12:00:00.000Z",
+   "error": "gitlab.com: HTTP 404"
+  },
+  "nuclei": {
+   "label": "ProjectDiscovery nuclei-templates",
+   "status": "error",
+   "datesStatus": "ok",
+   "historyStatus": "key-required",
+   "historyDated": 0,
+   "lastSuccess": null,
+   "lastAttempt": "2026-12-07T12:00:00.000Z",
+   "error": "raw.githubusercontent.com: HTTP 404",
+   "dated": 0,
+   "present": 0
+  },
+  "metasploit": {
+   "label": "Rapid7 Metasploit modules",
+   "status": "error",
+   "datesStatus": "ok",
+   "lastSuccess": null,
+   "lastAttempt": "2026-12-07T12:00:00.000Z",
+   "error": "raw.githubusercontent.com: HTTP 404",
+   "dated": 0,
+   "present": 0
+  }
+ },
+ "health": {
+  "feeds": {
+   "mirage": {
+    "label": "OffSeq Mirage honeypot (CC BY 4.0)",
+    "health": "fresh",
+    "lastSuccess": "2026-12-07T12:00:00.000Z",
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": null
+   },
+   "kev": {
+    "label": "CISA KEV",
+    "health": "fresh",
+    "lastSuccess": "2026-12-07T12:00:00.000Z",
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": null
+   },
+   "vulncheck": {
+    "label": "VulnCheck KEV",
+    "health": "not_configured",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": null,
+    "keyEnv": "VULNCHECK_API_KEY"
+   },
+   "epss": {
+    "label": "FIRST EPSS",
+    "health": "fresh",
+    "lastSuccess": null,
+    "lastAttempt": null,
+    "error": null,
+    "coverage": {
+     "checked": 2,
+     "of": 2
+    }
+   },
+   "poc": {
+    "label": "GitHub PoC search",
+    "health": "fresh",
+    "lastSuccess": null,
+    "lastAttempt": null,
+    "error": null,
+    "coverage": {
+     "checked": 2,
+     "of": 2
+    },
+    "keyEnv": "GITHUB_TOKEN"
+   },
+   "ghsa": {
+    "label": "GitHub Security Advisories",
+    "health": "partial",
+    "lastSuccess": null,
+    "lastAttempt": null,
+    "error": null,
+    "coverage": {
+     "checked": 0,
+     "of": 2
+    }
+   },
+   "cverecord": {
+    "label": "CVE List (CVSS, CISA SSVC, fixes)",
+    "health": "fresh",
+    "lastSuccess": null,
+    "lastAttempt": null,
+    "error": null,
+    "coverage": {
+     "checked": 2,
+     "of": 2
+    }
+   },
+   "exploitdb": {
+    "label": "Exploit-DB",
+    "health": "down",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": "gitlab.com: HTTP 404"
+   },
+   "nuclei": {
+    "label": "ProjectDiscovery nuclei-templates",
+    "health": "down",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": "raw.githubusercontent.com: HTTP 404"
+   },
+   "metasploit": {
+    "label": "Rapid7 Metasploit modules",
+    "health": "down",
+    "lastSuccess": null,
+    "lastAttempt": "2026-12-07T12:00:00.000Z",
+    "error": "raw.githubusercontent.com: HTTP 404"
+   }
+  },
+  "degraded": 4,
+  "partialResults": true
+ },
+ "dataQuality": {
+  "partialResults": true,
+  "degradedFeeds": [
+   "ghsa",
+   "exploitdb",
+   "nuclei",
+   "metasploit"
+  ]
+ },
+ "errors": [
+  "abuse.ch SSLBL: sslbl.abuse.ch: HTTP 404",
+  "C2IntelFeeds: raw.githubusercontent.com: HTTP 404",
+  "CISA ICS advisories (CSAF): raw.githubusercontent.com: HTTP 404",
+  "MITRE ATT&CK: raw.githubusercontent.com: HTTP 404",
+  "Exploit-DB: gitlab.com: HTTP 404",
+  "ProjectDiscovery nuclei-templates: raw.githubusercontent.com: HTTP 404",
+  "Rapid7 Metasploit modules: raw.githubusercontent.com: HTTP 404",
+  "GitHub Security Advisories: api.github.com: HTTP 404"
+ ],
+ "honesty": "Countries come from the attacker IP\u2019s registration (country-level). Honeypot dates are bounded by Mirage\u2019s rolling 7-day window. PoC, advisory and template/module dates fill in over time. Each timeline event has a state: \"found\", \"not_found\" (checked, not there), \"pending\" (not looked up yet), \"error\" (source down), \"not_configured\" (optional key missing); \"undated\" means found but its date is still being looked up. Evidence classes: observed (our honeypots), confirmed (authoritative catalog), reported (third-party claim), inferred (V.E.N.O.M correlation). A Nuclei template landing before honeypot hits is a lead, not proof of cause. Known research scanners (MISP warning lists: Shodan, Censys, Shadowserver, universities\u2026) are counted separately and not as attackers.",
+ "credits": [
+  "OffSeq Mirage (CC BY 4.0)",
+  "CISA KEV",
+  "FIRST EPSS",
+  "GitHub",
+  "VulnCheck (when keyed)",
+  "Exploit-DB",
+  "ProjectDiscovery nuclei-templates (MIT)",
+  "Rapid7 Metasploit Framework (BSD)",
+  "CVE Program (CVE List; CISA ADP vulnrichment)",
+  "MISP warning lists (research scanners)",
+  "MITRE ATT&CK\u00ae (Enterprise)",
+  "CISA ICS advisories (CSAF)",
+  "abuse.ch Feodo Tracker, SSLBL, ThreatFox (when keyed)",
+  "C2IntelFeeds"
+ ],
+ "snapshot": {
+  "builtAt": "2026-12-07T12:00:00.000Z",
+  "ageSeconds": 0,
+  "refreshing": false,
+  "historyDays": 0
+ }
+}

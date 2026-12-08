@@ -15,8 +15,8 @@ pulls. It is passive: no scanning, no exploitation, and no packets sent to anyon
 | 2b | **Snapshot endpoint + history**: background refresh, stale-while-revalidate, week-over-week momentum, 30-day trend | ✅ |
 | 2c | **Nuclei repo history**: template landing dates from git (blobless clone), API lookups only fill gaps | ✅ |
 | 2f | **Analyst layer (CySA+/Security+ driven)**: confidence (timeliness/relevance/accuracy), Kill Chain + ATT&CK labels, CVSS/SSVC prioritization quadrant, research-scanner filter, ATT&CK heat map + Pyramid of Pain, hunt starter, OT/ICS lens, C2 Diamond dossiers | ✅ |
-| 2d | ARSENAL list + detail drawer UI | next |
-| 2e | Story linker + research/news feeds (CVE-first) | planned (last: hardest) |
+| 2d | **ARSENAL operator console** (`src/venom/`): VENOM button in the F.A.N.G.S header opens a full-screen console with its own look: TARGETS (ranked list, filters, target-lock drawer), C2 DOSSIERS, OT/ICS and ATT&CK MATRIX tabs; es/ru/zh-CN | ✅ |
+| 2e | Story linker + research/news feeds (CVE-first) | next (last: hardest) |
 | 3 | C2 Dossiers: Diamond Model core ✅; C2 framework release watch, OpenSSF malicious packages planned | partial |
 | 4 | Gang Playbooks | planned |
 | 5 | Demand vs. Supply (attacked ports × exposure counts) | planned |

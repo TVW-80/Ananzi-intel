@@ -126,7 +126,21 @@
     "{value} KM/S",
     "ΔE",
     "ΔN",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "V.E.N.O.M ARSENAL",
+    "// ARSENAL",
+    "OT/ICS",
+    "Ransomware",
+    "CVE",
+    "EPSS",
+    "PoC",
+    "EDB",
+    "NUC",
+    "MSF",
+    "KEV",
+    "RANSOMWARE",
+    "NO",
+    "TOTAL"
   ],
   "ru": [
     "AIS: --",
@@ -145,7 +159,15 @@
     "S2 GhostMaps",
     "S2 · {name}",
     "VS",
-    "WHOT/BHOT"
+    "WHOT/BHOT",
+    "OT/ICS",
+    "CVE",
+    "EPSS",
+    "PoC",
+    "EDB",
+    "NUC",
+    "MSF",
+    "KEV"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -203,6 +225,14 @@
     "{value} KM/S",
     "ΔE",
     "ΔN",
-    "▲ {frp} MW"
+    "▲ {frp} MW",
+    "OT/ICS",
+    "CVE",
+    "EPSS",
+    "PoC",
+    "EDB",
+    "NUC",
+    "MSF",
+    "KEV"
   ]
 }
