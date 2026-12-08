@@ -36,7 +36,10 @@ import {
   whyHot,
   signalStack,
   providerHealth,
+  assessConfidence,
+  prioritization,
 } from './evidence.js';
+import { cveRecordUrl, parseCveRecord } from './cve-record.js';
 import { createArsenalHistory } from './history.js';
 import { parseAddLog, gitRepoHistory } from './repo-history.js';
 import fs from 'node:fs';
@@ -58,6 +61,7 @@ const TTL = Object.freeze({
   metasploit: 24 * HOUR,
   // a file's first-commit date never changes once known
   nucleiDate: 30 * 24 * HOUR,
+  cverecord: 7 * 24 * HOUR,
   metasploitDate: 30 * 24 * HOUR,
 });
 // GitHub's unauthenticated search allows ~10 requests/minute: look up a few
@@ -89,6 +93,7 @@ export const VENOM_FEEDS = Object.freeze({
   exploitdb: 'Exploit-DB',
   nuclei: 'ProjectDiscovery nuclei-templates',
   metasploit: 'Rapid7 Metasploit modules',
+  cverecord: 'CVE List (CVSS, CISA SSVC, fixes)',
 });
 
 const ghSearchUrl = (cve) =>
@@ -102,6 +107,15 @@ export function parseCountriesParam(raw) {
     .map((c) => c.trim().toUpperCase())
     .filter((c) => /^[A-Z]{2}$/.test(c));
   return list.length ? [...new Set(list)].slice(0, 250) : null;
+}
+
+/** "Palo Alto, fortinet,ivanti" → ['palo alto','fortinet','ivanti'] (max 20, plain words only). */
+export function parseStackParam(raw) {
+  const list = String(raw || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => /^[a-z0-9][a-z0-9 ._-]{1,39}$/.test(s));
+  return list.length ? [...new Set(list)].slice(0, 20) : null;
 }
 
 export function createVenomService({
@@ -119,6 +133,7 @@ export function createVenomService({
     ghsa: new Map(),
     nucleiDate: new Map(),
     metasploitDate: new Map(),
+    cverecord: new Map(),
   }; // CVE -> { at, value }
   let snapshot = null; // { at, base }
   let inflight = null;
@@ -205,6 +220,34 @@ export function createVenomService({
       for (const c of chunk)
         perCve.epss.set(c, { at: clock(), value: m.get(c) || null });
     }
+  }
+
+  /** CVE List records from the raw GitHub mirror: no API budget, a few at a time. */
+  async function enrichCveRecords(cves, max = 40) {
+    const todo = cves
+      .filter((c) => !fresh(perCve.cverecord, c, TTL.cverecord))
+      .slice(0, max);
+    const errors = [];
+    for (let i = 0; i < todo.length; i += 8) {
+      await Promise.all(
+        todo.slice(i, i + 8).map(async (cve) => {
+          const url = cveRecordUrl(cve);
+          if (!url) return;
+          try {
+            perCve.cverecord.set(cve, {
+              at: clock(),
+              value: parseCveRecord(await getJson(url)),
+            });
+          } catch (err) {
+            // 404 = not in the List mirror yet: remember "no record", retry next week
+            if (/HTTP 404/.test(err.message))
+              perCve.cverecord.set(cve, { at: clock(), value: null });
+            else errors.push(err.message);
+          }
+        }),
+      );
+    }
+    return errors;
   }
 
   async function enrichGithub(kind, cves, budget, load) {
@@ -298,12 +341,18 @@ export function createVenomService({
       ghsa: 'ok',
       nucleiDate: 'ok',
       metasploitDate: 'ok',
+      cverecord: 'ok',
     };
     try {
       await enrichEpss(ranked);
     } catch (err) {
       enrichStatus.epss = 'error';
       errors.push(`${VENOM_FEEDS.epss}: ${err.message}`);
+    }
+    const cveRecErrs = await enrichCveRecords(ranked);
+    if (cveRecErrs.length) {
+      enrichStatus.cverecord = 'partial';
+      errors.push(`${VENOM_FEEDS.cverecord}: ${cveRecErrs[0]}`);
     }
     const pocErrs = await enrichGithub('poc', ranked, budget, async (cve) =>
       pocFromSearch(cve, await getJson(ghSearchUrl(cve), ghHeaders())),
@@ -410,6 +459,12 @@ export function createVenomService({
         checked: coverage(perCve.ghsa),
         of: ranked.length,
       },
+      cverecord: {
+        label: VENOM_FEEDS.cverecord,
+        status: enrichStatus.cverecord,
+        checked: coverage(perCve.cverecord),
+        of: ranked.length,
+      },
       exploitdb: {
         label: VENOM_FEEDS.exploitdb,
         status: exploitdb.status,
@@ -457,7 +512,7 @@ export function createVenomService({
     };
   }
 
-  function render(base, countries) {
+  function render(base, countries, stack = null) {
     const rows = countries
       ? filterArsenalByCountries(base.rows, countries)
       : base.rows;
@@ -495,9 +550,17 @@ export function createVenomService({
           : { state: 'insufficient_history', historyDays: 0 }),
       };
       e.trend = history ? history.series(e.cve, 30) : [];
+      const rec = perCve.cverecord.get(e.cve);
+      e.cveRecord = rec ? rec.value : undefined; // undefined = not looked up yet, null = no record
+      if (rec?.value) {
+        e.vendor ||= rec.value.vendor;
+        e.product ||= rec.value.product;
+      }
+      e.priority = prioritization(e);
       e.timeline = buildTimeline(e, feedStates, CLOCK_MILESTONES);
       e.whyHot = whyHot(e, { now });
       e.signals = signalStack(e);
+      e.confidence = assessConfidence(e, { now, region: countries, stack });
     }
     const health = providerHealth(base.feeds, { now });
     const live = base.rows.length > 0;
@@ -537,6 +600,7 @@ export function createVenomService({
         'Exploit-DB',
         'ProjectDiscovery nuclei-templates (MIT)',
         'Rapid7 Metasploit Framework (BSD)',
+        'CVE Program (CVE List; CISA ADP vulnrichment)',
       ],
     };
   }
@@ -558,11 +622,11 @@ export function createVenomService({
      * after that an old snapshot is served at once while a refresh runs in
      * the background (stale-while-revalidate).
      */
-    async get({ countries = null } = {}) {
+    async get({ countries = null, stack = null } = {}) {
       if (!snapshot) await this.refresh();
       else if (clock() - snapshot.at >= TTL.snapshot)
         this.refresh().catch(() => {});
-      const body = render(snapshot.base, countries);
+      const body = render(snapshot.base, countries, stack);
       body.snapshot = {
         builtAt: new Date(snapshot.at).toISOString(),
         ageSeconds: Math.max(0, Math.round((clock() - snapshot.at) / 1000)),
@@ -603,6 +667,7 @@ export function createVenomMiddleware(options) {
         200,
         await service.get({
           countries: parseCountriesParam(url.searchParams.get('countries')),
+          stack: parseStackParam(url.searchParams.get('stack')),
         }),
       );
     } catch (err) {

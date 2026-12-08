@@ -34,48 +34,64 @@ export const EVIDENCE_CLASSES = Object.freeze({
  */
 export const MILESTONE_EVIDENCE = Object.freeze({
   disclosed: {
+    killChain: null,
+    attack: null,
     evidenceClass: 'confirmed',
     confidence: 'high',
     feed: 'ghsa',
     why: 'Published GitHub security advisory',
   },
   poc: {
+    killChain: 'Weaponization',
+    attack: 'T1588.005',
     evidenceClass: 'reported',
     confidence: 'medium',
     feed: 'poc',
     why: 'A public repository claims a proof of concept; it may be fake, broken or mislabeled',
   },
   exploitdb: {
+    killChain: 'Weaponization',
+    attack: 'T1588.005',
     evidenceClass: 'confirmed',
     confidence: 'high',
     feed: 'exploitdb',
     why: 'Curated Exploit-DB archive entry',
   },
   nuclei: {
+    killChain: 'Weaponization',
+    attack: 'T1595.002',
     evidenceClass: 'confirmed',
     confidence: 'high',
     feed: 'nuclei',
     why: 'Template in the ProjectDiscovery nuclei-templates repository',
   },
   metasploit: {
+    killChain: 'Weaponization',
+    attack: 'T1588.002',
     evidenceClass: 'confirmed',
     confidence: 'high',
     feed: 'metasploit',
     why: 'Module in the Rapid7 Metasploit Framework',
   },
   vulncheck: {
+    killChain: 'Exploitation',
+    attack: 'T1190',
     evidenceClass: 'reported',
     confidence: 'medium',
     feed: 'vulncheck',
     why: 'VulnCheck KEV aggregates public exploitation reports',
   },
   kev: {
+    killChain: 'Exploitation',
+    attack: 'T1190',
     evidenceClass: 'confirmed',
     confidence: 'high',
     feed: 'kev',
     why: 'Listed in the CISA Known Exploited Vulnerabilities catalog',
   },
   honeypot: {
+    killChain: 'Exploitation',
+    attack: 'T1190',
     evidenceClass: 'observed',
     confidence: 'high',
     feed: 'mirage',
@@ -141,6 +157,22 @@ export function milestoneLink(id, entry) {
   }
 }
 
+/** ATT&CK names for the techniques the clock uses (the glossary has the long text). */
+export const CLOCK_TECHNIQUES = Object.freeze({
+  'T1588.005': 'Obtain Capabilities: Exploits',
+  'T1588.002': 'Obtain Capabilities: Tool',
+  'T1595.002': 'Active Scanning: Vulnerability Scanning',
+  T1190: 'Exploit Public-Facing Application',
+});
+
+/** The technique Mirage tagged most for this CVE, else T1190. */
+function honeypotTechnique(entry) {
+  const top = (entry?.techniques || [])
+    .map((t) => (Array.isArray(t) ? t[0] : t))
+    .find((t) => /^T\d{4}(\.\d{3})?$/.test(String(t)));
+  return top || 'T1190';
+}
+
 /** The raw status each milestone has inside an ARSENAL entry. */
 function rawMilestone(id, entry) {
   const clock = entry?.clock || {};
@@ -189,6 +221,8 @@ export function buildTimeline(entry, feeds = {}, milestones = []) {
       evidenceClass: ev.evidenceClass,
       confidence: ev.confidence,
       basis: ev.why,
+      killChain: ev.killChain,
+      attack: id === 'honeypot' ? honeypotTechnique(entry) : ev.attack,
       link: state === STATES.found ? milestoneLink(id, entry) : null,
     });
   }
@@ -394,5 +428,189 @@ export function providerHealth(feeds = {}, { now = Date.now() } = {}) {
     feeds: out,
     degraded,
     partialResults: degraded > 0,
+  };
+}
+
+// ── Confidence: timeliness, relevance, accuracy (CySA+ OBJ 1.4) ─────────────
+
+const LEVEL = { high: 3, medium: 2, low: 1 };
+const lowest = (...lv) =>
+  lv.reduce((a, b) => (LEVEL[b] < LEVEL[a] ? b : a), 'high');
+
+/**
+ * How far to trust and act on one ARSENAL entry, on the three dimensions
+ * analysts use: is it current, does it apply to me, is the source reliable?
+ *   action: act (all high) | monitor (any medium) | file (any low)
+ * `region` is the active country filter (null = world, so relevance is medium:
+ * nothing has tailored it to you yet).
+ */
+export function assessConfidence(
+  entry,
+  { now = Date.now(), region = null, stack = null } = {},
+) {
+  // Timeliness: when did our sensors last see it?
+  const age = daysAgo(entry?.honeypot?.lastSeen, now);
+  const timeliness = {
+    level:
+      age === null ? 'low' : age <= 2 ? 'high' : age <= 7 ? 'medium' : 'low',
+    ageDays: age,
+    basis:
+      'Days since the last honeypot hit (IOC-level intelligence ages fast).',
+  };
+
+  // Relevance: does it touch the selected region or the user's stack?
+  const vendor = String(entry?.vendor || '').toLowerCase();
+  const product = String(entry?.product || '').toLowerCase();
+  const name = String(entry?.name || '').toLowerCase();
+  const stackHit = Array.isArray(stack)
+    ? stack.some((s) => {
+        const k = String(s || '')
+          .toLowerCase()
+          .trim();
+        return (
+          k && (vendor.includes(k) || product.includes(k) || name.includes(k))
+        );
+      })
+    : false;
+  const inRegion =
+    Array.isArray(region) && region.length > 0 && entry?.shooters > 0;
+  const relevance = {
+    level: stackHit ? 'high' : inRegion ? 'high' : 'medium',
+    basis: stackHit
+      ? 'Matches a vendor or product in your stack.'
+      : inRegion
+        ? 'Seen firing from the selected region.'
+        : 'World-wide view; pick a region or add your stack to tailor it.',
+  };
+
+  // Accuracy: how many independent sources agree it is being exploited?
+  const sources = [];
+  if (entry?.shooters > 0) sources.push({ id: 'honeypot', class: 'observed' });
+  if (entry?.kev?.listed) sources.push({ id: 'kev', class: 'confirmed' });
+  if (entry?.vulncheck?.listed)
+    sources.push({ id: 'vulncheck', class: 'reported' });
+  const strong = sources.filter((x) => x.class !== 'reported').length;
+  const accuracy = {
+    level: strong >= 2 ? 'high' : strong === 1 ? 'medium' : 'low',
+    corroboration: sources.length,
+    sources: sources.map((x) => x.id),
+    basis:
+      'Independent sources agreeing on exploitation; reported claims count less than observed or confirmed ones.',
+  };
+
+  const overall = lowest(timeliness.level, relevance.level, accuracy.level);
+  return {
+    timeliness,
+    relevance,
+    accuracy,
+    overall,
+    action:
+      overall === 'high' ? 'act' : overall === 'medium' ? 'monitor' : 'file',
+  };
+}
+
+// ── Prioritization: the five CySA+ OBJ 2.3 criteria + severity × likelihood ──
+
+const EPSS_LIKELY = 0.1; // common practice threshold for accelerated patching
+const CVSS_SEVERE = 7;
+
+/**
+ * Five criteria side by side, never blended into one number:
+ * exploitability, active exploitation, asset value, impact, patch availability.
+ * Plus the CVSS (severity) × EPSS (likelihood) quadrant.
+ */
+export function prioritization(entry) {
+  const rec = entry?.cveRecord || null;
+  const cvss = rec?.cvss || null;
+  const ssvc = rec?.ssvc || null;
+
+  let exploitability = {
+    level: 'unknown',
+    basis: 'No CVSS vector on record yet.',
+  };
+  if (cvss) {
+    const net = cvss.attackVector === 'N';
+    const easy =
+      net && cvss.privilegesRequired === 'N' && cvss.userInteraction === 'N';
+    exploitability = {
+      level: easy ? 'high' : net ? 'medium' : 'low',
+      vector: cvss.vector,
+      automatable: ssvc?.automatable || null,
+      basis: easy
+        ? 'Network, no privileges, no user interaction (AV:N/PR:N/UI:N).'
+        : net
+          ? 'Reachable over the network, but needs privileges or a user action.'
+          : 'Needs local, adjacent or physical access.',
+    };
+  }
+
+  const activeSources = [];
+  if (entry?.shooters > 0) activeSources.push('honeypot (observed)');
+  if (entry?.kev?.listed) activeSources.push('CISA KEV (confirmed)');
+  if (ssvc?.exploitation === 'active') activeSources.push('CISA SSVC: active');
+  const activeExploitation = {
+    level: activeSources.length
+      ? 'yes'
+      : ssvc?.exploitation === 'poc'
+        ? 'poc'
+        : 'not_seen',
+    sources: activeSources,
+  };
+
+  const impact = cvss
+    ? {
+        level:
+          cvss.score >= 9
+            ? 'critical'
+            : cvss.score >= 7
+              ? 'high'
+              : cvss.score >= 4
+                ? 'medium'
+                : 'low',
+        cvss: cvss.score,
+        severity: cvss.severity,
+        cia: cvss.impact,
+        technicalImpact: ssvc?.technicalImpact || null,
+      }
+    : { level: 'unknown', technicalImpact: ssvc?.technicalImpact || null };
+
+  const patch = {
+    state: rec ? rec.patch : 'unknown',
+    source: rec ? 'CVE record (affected versions)' : null,
+  };
+
+  const sev = cvss?.score;
+  const lik = entry?.epss?.score;
+  let quadrant = 'unscored';
+  if (Number.isFinite(sev) && Number.isFinite(lik)) {
+    const s = sev >= CVSS_SEVERE;
+    const l = lik >= EPSS_LIKELY;
+    quadrant =
+      s && l
+        ? 'severe_and_likely'
+        : s
+          ? 'severe_but_unlikely'
+          : l
+            ? 'likely_but_moderate'
+            : 'moderate_and_unlikely';
+  }
+
+  return {
+    exploitability,
+    activeExploitation,
+    assetValue: {
+      level: 'not_applicable',
+      basis: 'Depends on your own systems; V.E.N.O.M has no asset inventory.',
+    },
+    impact,
+    patch,
+    severityLikelihood: {
+      quadrant,
+      severity: Number.isFinite(sev) ? sev : null,
+      likelihood: Number.isFinite(lik) ? lik : null,
+      thresholds: { cvss: CVSS_SEVERE, epss: EPSS_LIKELY },
+      basis:
+        'CVSS measures severity; EPSS estimates the chance of exploitation in the next 30 days. Neither is risk on its own.',
+    },
   };
 }

@@ -241,3 +241,28 @@ test('git history failing falls back to per-CVE lookups and says so', async () =
   assert.ok(body.errors.some((x) => x.includes('using per-CVE lookups')));
   assert.equal(body.entries.length, 2);
 });
+
+test('parseStackParam + confidence in the response', async () => {
+  const { parseStackParam } = await import('./venom.js');
+  assert.deepEqual(parseStackParam('Palo Alto, fortinet,,<x>'), ['palo alto', 'fortinet']);
+  assert.equal(parseStackParam(''), null);
+  const svc = createVenomService({ fetchImpl: fakeFetch(ROUTES), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z') });
+  const body = await svc.get({ stack: ['pan-os'] });
+  assert.equal(body.entries[0].confidence.relevance.level, 'high');
+  assert.ok(['act', 'monitor', 'file'].includes(body.entries[0].confidence.action));
+});
+
+test('CVE List records feed prioritization; 404 means "no record", not an error', async () => {
+  const { readFileSync } = await import('node:fs');
+  const rec = readFileSync(new URL('./fixtures/CVE-2024-3400.json', import.meta.url), 'utf8');
+  const routes = [...ROUTES, ['cvelistV5/main/cves/2024/3xxx/CVE-2024-3400.json', rec]];
+  const svc = createVenomService({ fetchImpl: fakeFetch(routes), envSource: {}, clock: () => Date.parse('2026-12-07T12:00:00Z') });
+  const body = await svc.get();
+  const a = body.entries.find((e) => e.cve === 'CVE-2024-3400');
+  const b = body.entries.find((e) => e.cve === 'CVE-2024-6387');
+  assert.equal(a.cveRecord.cvss.score, 10);
+  assert.equal(a.priority.severityLikelihood.quadrant, 'severe_and_likely');
+  assert.equal(a.product, 'PAN-OS');
+  assert.equal(b.cveRecord, null, '404 → no record');
+  assert.equal(body.feeds.cverecord.status, 'ok');
+});
