@@ -140,6 +140,7 @@ char lastUpdatedHM[8] = ""; // wall-clock of the last good summary, when known
 bool stealth = false;
 bool tapPending = false;
 uint32_t lastTapMs = 0;
+uint32_t lastSig = 0; // last-painted display signature — repaint only when it changes
 
 String sseLine, sseEvent, sseData;
 
@@ -364,7 +365,7 @@ void staleFooter() {
 void drawThreat() {
   header("THREAT 1/4");
   uint16_t c = isStale() ? C_MUTE : threatColor();
-  tft.fillRect(0, 22, 320, 96, C_BG);
+  tft.fillRect(0, 22, 320, 218, C_BG); // clear the FULL panel (was 96) so nothing bleeds through
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(c, C_BG);
   tft.drawString(S.ok ? S.threat : "CONNECTING", 160, 62, 4);
@@ -498,7 +499,29 @@ void drawStealthFace() {
 void onSingleTap() { wake(); if (!stealth) screen = (screen + 1) % SCREENS; render(); }
 void onDoubleTap() { stealth = !stealth; wake(); render(); }
 
+// A compact signature of everything on screen. The loop repaints only when this
+// changes, so an idle console never flickers but a real change (data, view,
+// ticking stale age, the clock minute on a clock face) repaints at once.
+static inline uint32_t sigMix(uint32_t h, uint32_t v) { h ^= v; return h * 16777619u; }
+uint32_t renderSig() {
+  uint32_t h = 2166136261u;
+  bool dim = isNight() && !awake();
+  h = sigMix(h, (uint32_t)screen);
+  h = sigMix(h, stealth ? 1u : 0u);
+  h = sigMix(h, dim ? 2u : 0u);
+  h = sigMix(h, awake() ? 4u : 0u);
+  h = sigMix(h, isStale() ? 8u : 0u);
+  h = sigMix(h, (uint8_t)S.threat[0]);
+  h = sigMix(h, (uint32_t)S.covPct);
+  h = sigMix(h, (uint32_t)S.senTotal);
+  h = sigMix(h, S.senConnected ? 1u : 0u);
+  if (isStale()) h = sigMix(h, (uint32_t)((millis() - lastGoodMs) / 1000)); // age ticks per second
+  if (stealth || dim) { struct tm t; if (clockReady(t)) h = sigMix(h, (uint32_t)(t.tm_hour * 60 + t.tm_min)); }
+  return h;
+}
+
 void render() {
+  lastSig = renderSig();
   lastRenderMs = millis();
   bool dim = isNight() && !awake();
   setBacklight(dim ? BL_NIGHT : blDay());        // WORK caps daytime brightness
@@ -607,6 +630,7 @@ void loop() {
     }
   }
 
-  if (now - lastRenderMs > RENDER_MS) render();
+  // repaint only when something visibly changed — calm, and no 1Hz flicker
+  if (renderSig() != lastSig) render();
   delay(10);
 }
