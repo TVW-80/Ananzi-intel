@@ -9,10 +9,25 @@ Wi-Fi and shows the live threat picture across the room:
 - **SENSOR** — the Spider Sense field sensor (your Flipper Zero + ESP32-S2):
   online/offline, channel, frames/s, total and 24-hour detection counts, and a
   rolling list of recent detections.
+- **FLIPPER** — a pre-flight board check: link up/down, last sync, uptime,
+  frames/s, dropped frames, and hits this outing — so you can confirm the sensor
+  is alive and talking before you walk out the door. (There is no battery
+  readout: the `SQW` protocol doesn't report one, so the console doesn't invent
+  one.)
 - **COVERAGE** — the measured ATT&CK capture rate from the honeypot traces.
 
 Tap the screen to cycle screens. The onboard RGB LED glows with the threat
 level (red / amber / green) so the status reads without looking closely.
+
+### Night mode & quiet hours
+
+The console keeps an NTP clock. Between `NIGHT_START` and `NIGHT_END`
+(default 22:00–07:00) it dims the backlight and shows a minimal **night face** —
+just the clock and a threat dot. Quiet hours gate *attention*, not data: a new
+surveillance or tracker hit updates silently in the background, but a
+**CRITICAL** field attack still wakes the screen and brightens it (set
+`QUIET_ALLOW_CRITICAL = false` to suppress even that). Tapping always wakes it to
+full brightness for 20s.
 
 **It is read-only.** The console only issues authenticated GETs. There is no
 sensor or attack code on this device — your Flipper + ESP32-S2 is the sensor;
@@ -56,7 +71,11 @@ snapshot and the in-memory Spider Sense feed. Example:
   "sensor": {
     "name": "Spider Sense", "connected": false, "running": false,
     "framesPerSec": 0, "channel": 0, "total": 0, "detections24h": 0,
-    "last": null, "recent": []
+    "last": null, "recent": [],
+    "health": {
+      "uptimeSec": 0, "hopping": false, "dropped": 0,
+      "lines": 0, "lastLineAgeMs": null
+    }
   }
 }
 ```
@@ -143,7 +162,18 @@ const char* FANGS_HOST  = "192.168.1.50";  // host/IP only, no scheme
 const uint16_t FANGS_PORT = 5173;          // the F.A.N.G.S server port
 const char* CONSOLE_TOKEN = "";            // must match CONSOLE_TOKEN on the server; "" if none
 const uint32_t POLL_MS = 15000;            // fallback poll cadence when streaming is down
+
+const char* TZ_INFO = "EST5EDT,M3.2.0,M11.1.0"; // POSIX TZ string (default US Eastern)
+const int NIGHT_START = 22;                // dim/night face from 22:00
+const int NIGHT_END = 7;                   // …until 07:00 (wraps midnight)
+const uint8_t BL_DAY = 255;                // daytime backlight
+const uint8_t BL_NIGHT = 24;               // night backlight
+const bool QUIET_ALLOW_CRITICAL = true;    // a CRITICAL hit still wakes at night
 ```
+
+`TZ_INFO` is a POSIX TZ string — e.g. `PST8PDT,M3.2.0,M11.1.0` (US Pacific),
+`CST6CDT,M3.2.0,M11.1.0` (US Central), `GMT0BST,M3.5.0/1,M10.5.0` (UK). The clock
+is used for the "last good HH:MM" stamp, night dimming, and quiet hours.
 
 `FANGS_HOST` / `FANGS_PORT` point at wherever the Vite server is reachable on
 your network — the dev server (`npm run dev -- --host`) or the preview server

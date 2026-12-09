@@ -2,26 +2,29 @@
  * F.A.N.G.S CONSOLE  ·  Cheap Yellow Display (ESP32-2432S028R)
  * ---------------------------------------------------------------------------
  * A desk base-station for the Ananzi / F.A.N.G.S platform. It shows the live
- * threat picture — threat level, the Spider Sense field sensor, and the measured
- * ATT&CK coverage — and glows with the threat level so it reads across the room.
+ * threat picture — threat level, the Spider Sense field sensor + board health,
+ * and the measured ATT&CK coverage — and glows with the threat level so it
+ * reads across the room.
  *
- * CONNECTION MODEL (chunk 1 — "make it trustworthy and instant"):
- *   - Primary: an SSE stream (GET /api/console/stream) held open. A new Spider
- *     Sense hit on the server pushes a fresh summary in well under a second, so
- *     the LED turns red the moment something lands, not up to 15s later.
- *   - Fallback: if the stream can't open, it polls GET /api/console every 15s.
- *   - Honest degradation: on Wi-Fi/stream loss it KEEPS the last good picture,
- *     greys it, and shows how old it is ("updated 42s ago") with a STALE badge —
- *     it never shows stale numbers as if they were current.
- *   - Self-heal: Wi-Fi auto-reconnects; if nothing good arrives for a long
- *     stretch the device reboots itself so it recovers overnight untouched.
+ * CONNECTION MODEL (chunk 1):
+ *   - SSE stream (GET /api/console/stream) held open → a new hit pushes a fresh
+ *     summary in <1s. Falls back to polling GET /api/console every 15s.
+ *   - Honest degradation: on Wi-Fi/stream loss it keeps the last good picture,
+ *     greys it, and shows a STALE badge with age — never old numbers as current.
+ *   - Self-heal: Wi-Fi auto-reconnect + a 10-min no-data reboot.
  *
- * It is READ-ONLY: only an authenticated GET. No sensor code here — your Flipper
- * + ESP32-S2 is the sensor; this is the display.
+ * LIVABLE BASE STATION (chunk 2):
+ *   - NTP clock (one clock drives everything below).
+ *   - Night auto-dim + a minimal clock/threat night face, 22:00–07:00.
+ *   - Quiet hours gate ATTENTION (screen wake + brightness), not data — a
+ *     CRITICAL hit still lights the room; a tracker at 2am does not.
+ *   - A FLIPPER board screen: uptime, last sync, frames/s, dropped, hits this
+ *     outing — so you can confirm the sensor is alive before you head out.
  *
- * LIBRARIES (Arduino Library Manager): TFT_eSPI (Bodmer), XPT2046_Touchscreen
- * (Paul Stoffregen), ArduinoJson v7 (Benoit Blanchon). Board: ESP32 Dev Module.
- * See README.md for the TFT_eSPI User_Setup and wiring.
+ * READ-ONLY: only authenticated GETs. Your Flipper + ESP32-S2 is the sensor.
+ *
+ * LIBRARIES: TFT_eSPI (Bodmer), XPT2046_Touchscreen (Paul Stoffregen),
+ * ArduinoJson v7 (Benoit Blanchon). Board: ESP32 Dev Module. See README.md.
  * =========================================================================== */
 
 #include <WiFi.h>
@@ -30,39 +33,43 @@
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
 #include <SPI.h>
+#include <time.h>
 
 // ----------------------------- CONFIG --------------------------------------
 const char* WIFI_SSID = "YOUR_WIFI";
 const char* WIFI_PASS = "YOUR_WIFI_PASSWORD";
 
-// Your F.A.N.G.S server on the LAN — host/IP and port, no scheme (keeps the
-// on-device code simple and avoids URL parsing).
-const char* FANGS_HOST = "192.168.1.50";
-const uint16_t FANGS_PORT = 5173;
-
-// Must match CONSOLE_TOKEN on the server. Leave "" if the server has no token.
-const char* CONSOLE_TOKEN = "";
+const char* FANGS_HOST = "192.168.1.50"; // host/IP only, no scheme
+const uint16_t FANGS_PORT = 5173;        // F.A.N.G.S server port
+const char* CONSOLE_TOKEN = "";          // must match CONSOLE_TOKEN on the server; "" if none
 
 const uint32_t POLL_MS = 15000;          // fallback poll cadence when streaming is down
+
+// Clock + night behaviour. TZ_INFO is a POSIX TZ string — default US Eastern.
+const char* TZ_INFO = "EST5EDT,M3.2.0,M11.1.0";
+const int NIGHT_START = 22;               // 22:00 — begin dim/night face
+const int NIGHT_END = 7;                  // 07:00 — end (wraps midnight)
+const uint8_t BL_DAY = 255;               // daytime backlight
+const uint8_t BL_NIGHT = 24;              // night backlight (CYD is bright)
+const bool QUIET_ALLOW_CRITICAL = true;   // a CRITICAL hit still wakes at night
+const uint32_t WAKE_MS = 20000;           // stay bright/awake this long after a wake
 // ---------------------------------------------------------------------------
 
-// Timing for the connection-state machine.
-const uint32_t STREAM_RETRY_MS  = 4000;   // how often to retry opening the stream
-const uint32_t STREAM_TIMEOUT_MS = 45000; // no bytes (incl 20s heartbeat) → stream dead
-const uint32_t STALE_MS         = 50000;  // no good summary this long → badge STALE
-const uint32_t HARD_REBOOT_MS   = 600000; // no good summary for 10 min → self-heal reboot
-const uint32_t RENDER_MS        = 1000;   // re-render at least this often (ticks the age)
+// Connection-state timing.
+const uint32_t STREAM_RETRY_MS  = 4000;
+const uint32_t STREAM_TIMEOUT_MS = 45000;
+const uint32_t STALE_MS         = 50000;
+const uint32_t HARD_REBOOT_MS   = 600000;
+const uint32_t RENDER_MS        = 1000;
 
 const char* STREAM_PATH = "/api/console/stream";
 const char* POLL_PATH   = "/api/console";
 
-// CYD onboard RGB LED (common-anode: drive LOW to light).
 #define LED_R 4
 #define LED_G 16
 #define LED_B 17
-#define TFT_BL 21 // backlight
+#define TFT_BL 21
 
-// CYD resistive touch (XPT2046) on its own SPI bus.
 #define TOUCH_CLK 25
 #define TOUCH_MISO 39
 #define TOUCH_MOSI 32
@@ -72,9 +79,8 @@ const char* POLL_PATH   = "/api/console";
 TFT_eSPI tft = TFT_eSPI();
 SPIClass touchSPI(VSPI);
 XPT2046_Touchscreen ts(TOUCH_CS, TOUCH_IRQ);
-WiFiClient stream; // the held-open SSE connection
+WiFiClient stream;
 
-// F.A.N.G.S theme (RGB565).
 #define C_BG     0x0000
 #define C_GOLD   0xFEA0
 #define C_GOLD_D 0x9C60
@@ -99,21 +105,25 @@ struct Summary {
   int lastRssi = 0;
   int recentN = 0;
   char recent[6][20];
+  // board health (chunk 2) — only protocol-reported fields
+  int uptimeSec = 0, dropped = 0;
+  bool hopping = false;
+  long lines = 0;
+  long lastLineAgeMs = -1; // -1 = no link yet
 } S;
 
 int screen = 0;
-const int SCREENS = 3;
+const int SCREENS = 4; // THREAT · SENSOR · FLIPPER · COVERAGE
 bool lastTouch = false;
 
 bool streamConnected = false;
-uint32_t lastGoodMs = 0;    // millis of last successful summary (stream or poll)
-uint32_t lastRxMs = 0;      // millis of last byte on the stream (incl heartbeat)
-uint32_t lastPollMs = 0;
-uint32_t lastStreamTryMs = 0;
-uint32_t lastRenderMs = 0;
-int prevTotal = -1;         // to detect a NEW detection → wake + jump to THREAT
+uint32_t lastGoodMs = 0, lastRxMs = 0, lastPollMs = 0, lastStreamTryMs = 0, lastRenderMs = 0;
+int prevTotal = -1;        // detect a NEW detection
+int sessionBaseTotal = -1; // "hits this outing" baseline (resets on reboot)
+uint32_t wakeUntilMs = 0;
+uint8_t blCurrent = 255;
+char lastUpdatedHM[8] = ""; // wall-clock of the last good summary, when known
 
-// SSE line assembly.
 String sseLine, sseEvent, sseData;
 
 // ------------------------------- helpers -----------------------------------
@@ -122,18 +132,48 @@ void setLed(uint8_t r, uint8_t g, uint8_t b) {
   analogWrite(LED_G, 255 - g);
   analogWrite(LED_B, 255 - b);
 }
-void backlight(bool on) { digitalWrite(TFT_BL, on ? HIGH : LOW); } // PWM dimming arrives in chunk 2
+void setBacklight(uint8_t level) {
+  if (level == blCurrent) return;
+  blCurrent = level;
+  analogWrite(TFT_BL, level);
+}
+void wake() { wakeUntilMs = millis() + WAKE_MS; }
+bool awake() { return millis() < wakeUntilMs; }
+
+bool clockReady(struct tm& out) {
+  if (!getLocalTime(&out, 5)) return false;     // ~non-blocking probe
+  return (out.tm_year + 1900) >= 2021;
+}
+bool isNight() {
+  struct tm t;
+  if (!clockReady(t)) return false;             // unknown time → stay bright + normal
+  int h = t.tm_hour;
+  if (NIGHT_START == NIGHT_END) return false;
+  if (NIGHT_START < NIGHT_END) return h >= NIGHT_START && h < NIGHT_END;
+  return h >= NIGHT_START || h < NIGHT_END;      // wraps midnight
+}
+bool quietNow() { return isNight(); }           // chunk 3's buzzer mute will reuse this
 
 bool isStale() { return (millis() - lastGoodMs) > STALE_MS || !S.ok; }
-
 uint16_t threatColor() {
   if (!strcmp(S.threat, "CRITICAL")) return C_RED;
   if (!strcmp(S.threat, "ELEVATED")) return C_AMBER;
   if (!strcmp(S.threat, "NOMINAL")) return C_GREEN;
   return C_MUTE;
 }
-// Content ink: greyed when the picture is stale, so old numbers never look live.
 uint16_t ink(uint16_t normal) { return isStale() ? C_MUTE : normal; }
+
+void fmtDur(long sec, char* out, size_t n) {
+  if (sec < 0) { snprintf(out, n, "—"); return; }
+  long h = sec / 3600, m = (sec % 3600) / 60, s = sec % 60;
+  if (h) snprintf(out, n, "%ldh %02ldm", h, m);
+  else if (m) snprintf(out, n, "%ldm %02lds", m, s);
+  else snprintf(out, n, "%lds", s);
+}
+void fmtAge(long ms, char* out, size_t n) {
+  if (ms < 0) { snprintf(out, n, "no link yet"); return; }
+  fmtDur(ms / 1000, out, n);
+}
 
 // ------------------------------- parse -------------------------------------
 void applyDoc(JsonDocument& doc) {
@@ -155,6 +195,13 @@ void applyDoc(JsonDocument& doc) {
     S.lastRssi = sen["last"]["rssi"] | 0;
   } else { S.lastType[0] = 0; }
 
+  JsonObject h = sen["health"];
+  S.uptimeSec = h["uptimeSec"] | 0;
+  S.hopping = h["hopping"] | false;
+  S.dropped = h["dropped"] | 0;
+  S.lines = h["lines"] | 0;
+  S.lastLineAgeMs = h["lastLineAgeMs"].isNull() ? -1 : (long)(h["lastLineAgeMs"] | 0);
+
   S.recentN = 0;
   for (JsonObject d : sen["recent"].as<JsonArray>()) {
     if (S.recentN >= 6) break;
@@ -167,11 +214,15 @@ void applyDoc(JsonDocument& doc) {
   S.ok = true;
   lastGoodMs = millis();
   setLed(S.r, S.g, S.b);
+  if (sessionBaseTotal < 0) sessionBaseTotal = S.senTotal;
 
-  // A NEW detection arrived → wake the screen and jump to THREAT.
+  struct tm t;
+  if (clockReady(t)) strftime(lastUpdatedHM, sizeof(lastUpdatedHM), "%H:%M", &t);
+
+  // A NEW detection → wake + jump to THREAT, unless quiet hours and it isn't CRITICAL.
   if (prevTotal >= 0 && S.senTotal > prevTotal) {
-    backlight(true);
-    screen = 0;
+    bool critical = !strcmp(S.threat, "CRITICAL");
+    if (!quietNow() || (critical && QUIET_ALLOW_CRITICAL)) { wake(); screen = 0; }
   }
   prevTotal = S.senTotal;
   render();
@@ -197,10 +248,9 @@ bool openStream() {
   while (!stream.available() && millis() - t0 < 5000) delay(10);
   String statusLine = stream.readStringUntil('\n');
   if (statusLine.indexOf("200") < 0) { stream.stop(); return false; }
-  // skip headers up to the blank line
   while (stream.connected()) {
-    String h = stream.readStringUntil('\n');
-    if (h.length() == 0 || h == "\r") break;
+    String hdr = stream.readStringUntil('\n');
+    if (hdr.length() == 0 || hdr == "\r") break;
     if (millis() - t0 > 6000) { stream.stop(); return false; }
   }
   lastRxMs = millis();
@@ -209,18 +259,16 @@ bool openStream() {
 }
 
 void dispatchSseLine(const String& line) {
-  if (line.length() == 0) { // event boundary
+  if (line.length() == 0) {
     if (sseEvent == "summary" && sseData.length()) parseInto(sseData);
     sseEvent = ""; sseData = "";
     return;
   }
-  if (line.startsWith(":")) return; // heartbeat / comment
+  if (line.startsWith(":")) return;
   if (line.startsWith("event:")) { sseEvent = line.substring(6); sseEvent.trim(); }
   else if (line.startsWith("data:")) { String d = line.substring(5); d.trim(); sseData += d; }
 }
 
-// Read whatever bytes are waiting, assembling lines by '\n' (robust: never
-// blocks on a partial line the way readStringUntil would).
 void pumpStream() {
   while (stream.available()) {
     char c = stream.read();
@@ -255,9 +303,7 @@ void header(const char* tab) {
   tft.setTextDatum(ML_DATUM);
   tft.drawString("F.A.N.G.S", 8, 11, 2);
 
-  // connection badge — the honest status of what you're looking at
-  const char* badge; uint16_t bc;
-  char buf[18];
+  const char* badge; uint16_t bc; char buf[18];
   if (isStale()) {
     snprintf(buf, sizeof(buf), "STALE %lus", (unsigned long)((millis() - lastGoodMs) / 1000));
     badge = buf; bc = C_AMBER;
@@ -275,9 +321,11 @@ void header(const char* tab) {
 
 void staleFooter() {
   if (!isStale()) return;
-  char line[36];
+  char line[40];
   unsigned long age = (millis() - lastGoodMs) / 1000;
-  snprintf(line, sizeof(line), S.ok ? "last updated %lus ago" : "no data yet", age);
+  if (S.ok && lastUpdatedHM[0]) snprintf(line, sizeof(line), "last good %s  (%lus ago)", lastUpdatedHM, age);
+  else if (S.ok) snprintf(line, sizeof(line), "last updated %lus ago", age);
+  else snprintf(line, sizeof(line), "no data yet");
   tft.setTextColor(C_AMBER, C_BG);
   tft.setTextDatum(BL_DATUM);
   tft.drawString(line, 10, 238, 2);
@@ -285,7 +333,7 @@ void staleFooter() {
 }
 
 void drawThreat() {
-  header("THREAT 1/3");
+  header("THREAT 1/4");
   uint16_t c = isStale() ? C_MUTE : threatColor();
   tft.fillRect(0, 22, 320, 96, C_BG);
   tft.setTextDatum(MC_DATUM);
@@ -313,7 +361,7 @@ void drawThreat() {
 }
 
 void drawSensor() {
-  header("SENSOR 2/3");
+  header("SENSOR 2/4");
   tft.fillRect(0, 22, 320, 218, C_BG);
   tft.setTextColor(ink(C_GOLD), C_BG);
   tft.drawString("SPIDER SENSE  (field RF)", 10, 30, 2);
@@ -337,8 +385,43 @@ void drawSensor() {
   staleFooter();
 }
 
+void drawFlipper() {
+  header("FLIPPER 3/4");
+  tft.fillRect(0, 22, 320, 218, C_BG);
+  tft.setTextColor(ink(C_GOLD), C_BG);
+  tft.drawString("SENSOR BOARD  (pre-flight)", 10, 30, 2);
+
+  char line[44], a[16], b[16];
+  tft.setTextColor(ink(S.senConnected ? C_GREEN : C_RED), C_BG);
+  snprintf(line, sizeof(line), "link: %s%s", S.senConnected ? "UP" : "DOWN", S.hopping ? "  hopping" : "");
+  tft.drawString(line, 10, 54, 2);
+
+  fmtAge(S.lastLineAgeMs, a, sizeof(a));
+  tft.setTextColor(ink(S.lastLineAgeMs >= 0 && S.lastLineAgeMs < 5000 ? C_GREEN : C_AMBER), C_BG);
+  snprintf(line, sizeof(line), "last sync: %s", a);
+  tft.drawString(line, 10, 78, 2);
+
+  fmtDur(S.uptimeSec, b, sizeof(b));
+  tft.setTextColor(ink(C_INK), C_BG);
+  snprintf(line, sizeof(line), "uptime: %s   %d fr/s", b, S.senFps);
+  tft.drawString(line, 10, 102, 2);
+
+  snprintf(line, sizeof(line), "dropped: %d   lines: %ld", S.dropped, S.lines);
+  tft.setTextColor(ink(S.dropped > 0 ? C_AMBER : C_INK), C_BG);
+  tft.drawString(line, 10, 126, 2);
+
+  int outing = (sessionBaseTotal >= 0) ? (S.senTotal - sessionBaseTotal) : 0;
+  tft.setTextColor(ink(C_GOLD), C_BG);
+  snprintf(line, sizeof(line), "hits this outing: %d", outing);
+  tft.drawString(line, 10, 152, 2);
+
+  tft.setTextColor(C_MUTE, C_BG);
+  tft.drawString(S.senConnected ? "sensor is talking — good to go" : "no link — check the board", 10, 184, 2);
+  staleFooter();
+}
+
 void drawCoverage() {
-  header("COVERAGE 3/3");
+  header("COVERAGE 4/4");
   tft.fillRect(0, 22, 320, 218, C_BG);
   uint16_t c = isStale() ? C_MUTE : (S.covPct >= 70 ? C_GREEN : S.covPct >= 40 ? C_AMBER : C_RED);
   tft.setTextDatum(MC_DATUM);
@@ -353,10 +436,29 @@ void drawCoverage() {
   staleFooter();
 }
 
+// Night face: minimal clock + threat gauge, dim. Shown only at night when idle.
+void drawNightFace() {
+  tft.fillScreen(C_BG);
+  struct tm t; char hhmm[8] = "--:--";
+  if (clockReady(t)) strftime(hhmm, sizeof(hhmm), "%H:%M", &t);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(C_GOLD_D, C_BG);
+  tft.drawString(hhmm, 160, 96, 7);
+  uint16_t c = isStale() ? C_MUTE : threatColor();
+  tft.fillCircle(132, 168, 6, c);
+  tft.setTextColor(c, C_BG);
+  tft.drawString(S.ok ? S.threat : "—", 176, 168, 4);
+  tft.setTextDatum(TL_DATUM);
+}
+
 void render() {
   lastRenderMs = millis();
+  // backlight follows night/awake state
+  setBacklight((isNight() && !awake()) ? BL_NIGHT : BL_DAY);
+  if (isNight() && !awake()) { drawNightFace(); return; }
   if (screen == 0) drawThreat();
   else if (screen == 1) drawSensor();
+  else if (screen == 2) drawFlipper();
   else drawCoverage();
 }
 
@@ -386,8 +488,6 @@ void ensureWifi() {
 }
 
 void softWatchdog() {
-  // Self-heal: if nothing good has arrived for a long stretch, reboot. The
-  // clock starts at boot, so a never-connecting device also recovers.
   if (millis() - lastGoodMs > HARD_REBOOT_MS) ESP.restart();
 }
 
@@ -396,7 +496,7 @@ void setup() {
   Serial.begin(115200);
   pinMode(LED_R, OUTPUT); pinMode(LED_G, OUTPUT); pinMode(LED_B, OUTPUT);
   setLed(0, 0, 0);
-  pinMode(TFT_BL, OUTPUT); backlight(true);
+  pinMode(TFT_BL, OUTPUT); blCurrent = 0; setBacklight(BL_DAY);
 
   tft.init();
   tft.setRotation(1);
@@ -411,10 +511,11 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(false);
-  lastGoodMs = millis(); // start the self-heal clock at boot
+  lastGoodMs = millis();
   ensureWifi();
 
   if (WiFi.status() == WL_CONNECTED) {
+    configTzTime(TZ_INFO, "pool.ntp.org", "time.nist.gov");
     streamConnected = openStream();
     if (!streamConnected) pollOnce();
   }
@@ -424,9 +525,8 @@ void setup() {
 void loop() {
   softWatchdog();
 
-  // tap anywhere cycles the screen
   bool touched = ts.touched();
-  if (touched && !lastTouch) { screen = (screen + 1) % SCREENS; render(); delay(120); }
+  if (touched && !lastTouch) { wake(); screen = (screen + 1) % SCREENS; render(); delay(120); }
   lastTouch = touched;
 
   uint32_t now = millis();
@@ -452,7 +552,6 @@ void loop() {
     }
   }
 
-  // keep the badge/age ticking even when no data changes
   if (now - lastRenderMs > RENDER_MS) render();
   delay(10);
 }

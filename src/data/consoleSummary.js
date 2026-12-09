@@ -109,6 +109,16 @@ export function buildConsoleSummary({ coverage = {}, flipper = {}, now = Date.no
         name: (last.name || null) || null,
       } : null,
       recent: recent.slice(-6).map(slimDetection),
+      // Board health — ONLY fields the SQW,STAT protocol actually reports. There
+      // is no battery field because the sensor protocol does not send one; we do
+      // not invent it. lastLineAgeMs is null until the first line is seen.
+      health: {
+        uptimeSec: status ? num(status.uptimeSec) : 0,
+        hopping: status ? Boolean(status.hopping) : false,
+        dropped: status ? num(status.dropped) : 0,
+        lines: num(feed.lines),
+        lastLineAgeMs: feed.lastLineAt ? Math.max(0, now - num(feed.lastLineAt)) : null,
+      },
     },
   };
 }

@@ -69,6 +69,26 @@ test('buildConsoleSummary assembles a compact, microcontroller-friendly object',
   assert.ok(s.sensor.recent.length === 2 && s.sensor.recent.every((d) => d.type && 'rssi' in d));
 });
 
+test('sensor.health surfaces only protocol-reported fields (no invented battery)', () => {
+  const flipper = {
+    feed: { connected: true, detections: 7, lines: 5000, lastLineAt: ago(3000) },
+    status: { running: true, framesPerSec: 90, channel: 11, hopping: true, uptimeSec: 3600, dropped: 12 },
+    recent: [],
+  };
+  const s = buildConsoleSummary({ flipper, now: NOW });
+  assert.deepEqual(s.sensor.health, {
+    uptimeSec: 3600, hopping: true, dropped: 12, lines: 5000, lastLineAgeMs: 3000,
+  });
+  assert.ok(!('battery' in s.sensor.health), 'the protocol sends no battery; none is invented');
+});
+
+test('sensor.health.lastLineAgeMs is null until a line is seen', () => {
+  const s = buildConsoleSummary();
+  assert.equal(s.sensor.health.lastLineAgeMs, null);
+  assert.equal(s.sensor.health.uptimeSec, 0);
+  assert.equal(s.sensor.health.hopping, false);
+});
+
 test('buildConsoleSummary degrades cleanly with no inputs', () => {
   const s = buildConsoleSummary();
   assert.equal(s.v, 1);
