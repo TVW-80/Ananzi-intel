@@ -29,6 +29,23 @@ surveillance or tracker hit updates silently in the background, but a
 `QUIET_ALLOW_CRITICAL = false` to suppress even that). Tapping always wakes it to
 full brightness for 20s.
 
+### Profiles, stealth & accent temperature
+
+- **Profiles** (`PROFILE` — `PROFILE_WORK` or `PROFILE_HOME`, one compile-time
+  setting): **Work** is the calm desk persona — daytime brightness capped
+  (`BL_WORK_CAP`), stealth armed, neutral night face. **Home** is the full rig —
+  full brightness, deep-red night face. (A `BUZZER_ENABLED` flag is scaffolded
+  for the alert-grammar tier.)
+- **Stealth (double-tap):** a double-tap drops the console to a bare desk-clock
+  face — just the time and one small accent dot, no wordmark, no labels, no
+  detection detail. A passerby sees a clock; double-tap again to bring the
+  console back. Single-tap still cycles screens (except while in stealth).
+- **Accent temperature:** the chrome (wordmark, titles) warms with threat —
+  calm **gold** at baseline, shifting to **amber**, then **red** — so you feel
+  the room change before you read it. The threat indicator itself keeps its own
+  green / amber / red, so "all good" still reads green while the chrome stays a
+  calm gold.
+
 **It is read-only.** The console only issues authenticated GETs. There is no
 sensor or attack code on this device — your Flipper + ESP32-S2 is the sensor;
 the CYD is the display.

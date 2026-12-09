@@ -53,6 +53,17 @@ const uint8_t BL_DAY = 255;               // daytime backlight
 const uint8_t BL_NIGHT = 24;              // night backlight (CYD is bright)
 const bool QUIET_ALLOW_CRITICAL = true;   // a CRITICAL hit still wakes at night
 const uint32_t WAKE_MS = 20000;           // stay bright/awake this long after a wake
+
+// Profile — "same sketch, one setting". WORK is the calm desk persona (brightness
+// capped, stealth gesture armed, neutral night face); HOME is the full rig
+// (full brightness, deep-red night face). Buzzer behaviour is scaffolded here
+// for the alert-grammar tier.
+#define PROFILE_WORK 0
+#define PROFILE_HOME 1
+const int PROFILE = PROFILE_WORK;
+const uint8_t BL_WORK_CAP = 150;          // WORK caps daytime brightness (calm, less glare)
+const bool BUZZER_ENABLED = (PROFILE == PROFILE_HOME); // used once the buzzer is wired
+const uint32_t DOUBLE_MS = 350;           // double-tap window → stealth toggle
 // ---------------------------------------------------------------------------
 
 // Connection-state timing.
@@ -90,6 +101,7 @@ WiFiClient stream;
 #define C_INK    0xCE59
 #define C_MUTE   0x7BCF
 #define C_PANEL  0x1082
+#define C_RED_D  0x6000 // deep dim red (HOME night face)
 
 // ------------------------------- state -------------------------------------
 struct Summary {
@@ -124,6 +136,11 @@ uint32_t wakeUntilMs = 0;
 uint8_t blCurrent = 255;
 char lastUpdatedHM[8] = ""; // wall-clock of the last good summary, when known
 
+// gestures: single tap cycles, double tap toggles the stealth clock face
+bool stealth = false;
+bool tapPending = false;
+uint32_t lastTapMs = 0;
+
 String sseLine, sseEvent, sseData;
 
 // ------------------------------- helpers -----------------------------------
@@ -137,6 +154,7 @@ void setBacklight(uint8_t level) {
   blCurrent = level;
   analogWrite(TFT_BL, level);
 }
+uint8_t blDay() { return PROFILE == PROFILE_WORK ? BL_WORK_CAP : BL_DAY; }
 void wake() { wakeUntilMs = millis() + WAKE_MS; }
 bool awake() { return millis() < wakeUntilMs; }
 
@@ -162,6 +180,17 @@ uint16_t threatColor() {
   return C_MUTE;
 }
 uint16_t ink(uint16_t normal) { return isStale() ? C_MUTE : normal; }
+
+// Accent temperature — the chrome (wordmark, titles) warms with threat so you
+// feel the room change before you read it. Calm gold is the baseline; it shifts
+// to amber, then red. (The threat indicator itself stays green/amber/red, so
+// NOMINAL still reads green there while the chrome stays a calm gold.)
+uint16_t accent() {
+  if (isStale()) return C_GOLD_D;
+  if (!strcmp(S.threat, "CRITICAL")) return C_RED;
+  if (!strcmp(S.threat, "ELEVATED")) return C_AMBER;
+  return C_GOLD;
+}
 
 void fmtDur(long sec, char* out, size_t n) {
   if (sec < 0) { snprintf(out, n, "—"); return; }
@@ -299,7 +328,7 @@ bool pollOnce() {
 // ------------------------------- screens -----------------------------------
 void header(const char* tab) {
   tft.fillRect(0, 0, 320, 22, C_PANEL);
-  tft.setTextColor(C_GOLD, C_PANEL);
+  tft.setTextColor(accent(), C_PANEL);
   tft.setTextDatum(ML_DATUM);
   tft.drawString("F.A.N.G.S", 8, 11, 2);
 
@@ -363,7 +392,7 @@ void drawThreat() {
 void drawSensor() {
   header("SENSOR 2/4");
   tft.fillRect(0, 22, 320, 218, C_BG);
-  tft.setTextColor(ink(C_GOLD), C_BG);
+  tft.setTextColor(accent(), C_BG);
   tft.drawString("SPIDER SENSE  (field RF)", 10, 30, 2);
   char line[40];
   tft.setTextColor(ink(S.senConnected ? C_GREEN : C_RED), C_BG);
@@ -388,7 +417,7 @@ void drawSensor() {
 void drawFlipper() {
   header("FLIPPER 3/4");
   tft.fillRect(0, 22, 320, 218, C_BG);
-  tft.setTextColor(ink(C_GOLD), C_BG);
+  tft.setTextColor(accent(), C_BG);
   tft.drawString("SENSOR BOARD  (pre-flight)", 10, 30, 2);
 
   char line[44], a[16], b[16];
@@ -442,7 +471,7 @@ void drawNightFace() {
   struct tm t; char hhmm[8] = "--:--";
   if (clockReady(t)) strftime(hhmm, sizeof(hhmm), "%H:%M", &t);
   tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(C_GOLD_D, C_BG);
+  tft.setTextColor(PROFILE == PROFILE_HOME ? C_RED_D : C_GOLD_D, C_BG); // HOME: deep-red night
   tft.drawString(hhmm, 160, 96, 7);
   uint16_t c = isStale() ? C_MUTE : threatColor();
   tft.fillCircle(132, 168, 6, c);
@@ -451,11 +480,30 @@ void drawNightFace() {
   tft.setTextDatum(TL_DATUM);
 }
 
+// Stealth: a desk clock, nothing more. No wordmark, no labels, no detection
+// detail — a passerby sees a clock; a double-tap brings the console back. The
+// one small accent dot stands in for the gauge arc until the visual tier.
+void drawStealthFace() {
+  tft.fillScreen(C_BG);
+  struct tm t; char hhmm[8] = "--:--";
+  if (clockReady(t)) strftime(hhmm, sizeof(hhmm), "%H:%M", &t);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(C_GOLD_D, C_BG);
+  tft.drawString(hhmm, 160, 110, 7);
+  tft.fillCircle(160, 172, 4, accent());
+  tft.setTextDatum(TL_DATUM);
+}
+
+// single tap cycles (except in stealth); double tap toggles stealth
+void onSingleTap() { wake(); if (!stealth) screen = (screen + 1) % SCREENS; render(); }
+void onDoubleTap() { stealth = !stealth; wake(); render(); }
+
 void render() {
   lastRenderMs = millis();
-  // backlight follows night/awake state
-  setBacklight((isNight() && !awake()) ? BL_NIGHT : BL_DAY);
-  if (isNight() && !awake()) { drawNightFace(); return; }
+  bool dim = isNight() && !awake();
+  setBacklight(dim ? BL_NIGHT : blDay());        // WORK caps daytime brightness
+  if (stealth) { drawStealthFace(); return; }     // privacy face overrides everything
+  if (dim) { drawNightFace(); return; }
   if (screen == 0) drawThreat();
   else if (screen == 1) drawSensor();
   else if (screen == 2) drawFlipper();
@@ -496,7 +544,7 @@ void setup() {
   Serial.begin(115200);
   pinMode(LED_R, OUTPUT); pinMode(LED_G, OUTPUT); pinMode(LED_B, OUTPUT);
   setLed(0, 0, 0);
-  pinMode(TFT_BL, OUTPUT); blCurrent = 0; setBacklight(BL_DAY);
+  pinMode(TFT_BL, OUTPUT); blCurrent = 0; setBacklight(blDay());
 
   tft.init();
   tft.setRotation(1);
@@ -525,9 +573,16 @@ void setup() {
 void loop() {
   softWatchdog();
 
+  // gesture machine: a rising edge is a tap; a second tap inside DOUBLE_MS is a
+  // double-tap (stealth), otherwise the pending single tap resolves (cycle).
   bool touched = ts.touched();
-  if (touched && !lastTouch) { wake(); screen = (screen + 1) % SCREENS; render(); delay(120); }
+  if (touched && !lastTouch) {
+    uint32_t t = millis();
+    if (tapPending && t - lastTapMs <= DOUBLE_MS) { tapPending = false; onDoubleTap(); }
+    else { tapPending = true; lastTapMs = t; }
+  }
   lastTouch = touched;
+  if (tapPending && millis() - lastTapMs > DOUBLE_MS) { tapPending = false; onSingleTap(); }
 
   uint32_t now = millis();
 
