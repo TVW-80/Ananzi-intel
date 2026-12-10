@@ -250,3 +250,37 @@ export function gdeltGeoUrl(focus) {
   });
   return `https://api.gdeltproject.org/api/v2/geo/geo?${params}`;
 }
+
+// Reported US cyber incidents (ransomware, breaches, hacks on towns, schools,
+// hospitals, utilities). Deliberately LEAN — GDELT's GEO API 404s on
+// over-complex queries, so a short term list is both more reliable and cyber-
+// focused. These are NEWS LEADS geolocated to where GDELT places the story, not
+// attack telemetry: titles are the real headlines, honestly labeled as reports.
+const CYBER_TERMS = '(cyberattack OR ransomware OR "data breach" OR hacked)';
+
+/** GDELT GEO URL for reported US cyber incidents (US-wide, 72h — cyber news is sparser). */
+export function gdeltCyberUrl() {
+  const params = new URLSearchParams({
+    query: `${CYBER_TERMS} sourcecountry:US`,
+    format: 'GeoJSON',
+    timespan: '72h',
+  });
+  return `https://api.gdeltproject.org/api/v2/geo/geo?${params}`;
+}
+
+/**
+ * Reuse the GDELT GEO normalizer, then re-label as cyber incidents: a distinct
+ * id namespace (so the layer is its own), and a "Reported cyber incident · place"
+ * title where there is no headline. Real headlines are kept verbatim — these are
+ * leads, cited to their source, never presented as confirmed telemetry.
+ */
+export function normalizeGdeltCyber(payload) {
+  const base = normalizeGdeltEvents(payload, 'world');
+  const points = base.points.map((p) => ({
+    ...p,
+    id: p.id.replace(/^incidents-news:/, 'incidents-cyber:'),
+    title: /^News activity ·/.test(p.title) ? `Reported cyber incident · ${p.place}` : p.title,
+    kind: 'reported-cyber',
+  }));
+  return { points, total: base.total };
+}

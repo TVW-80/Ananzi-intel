@@ -37,6 +37,7 @@ export const LAYER_NAME_KEYS = Object.freeze({
   'cyber-botnet-c2': msg('Botnet C2 Servers'),
   'cyber-reported-attackers': msg('Reported Attackers'),
   'cyber-ransomware': msg('Ransomware Victims'),
+  'cyber-us-incidents': msg('US Cyber Incidents'),
   'cyber-internet-outages': msg('Internet Outages'),
   'cyber-outage-reports': msg('Outage Reports'),
   'cyber-ics-exposure': msg('Exposed ICS'),

@@ -24,7 +24,7 @@ import {
   normalizeShodanFacets,
 } from './threat-feeds.js';
 import { loadSundownFeed } from './sundown.js';
-import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl } from './incidents.js';
+import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber } from './incidents.js';
 
 const USER_AGENT = 'Anansi/1.0 (personal threat-intel dashboard)';
 const TIMEOUT_MS = 30_000;
@@ -70,6 +70,13 @@ export const FEEDS = Object.freeze({
     focusAware: true,
     request: (_e, _now, focus) => ({ url: gdeltGeoUrl(focus), headers: {} }),
     normalize: (p, focus) => normalizeGdeltEvents(p, focus),
+  },
+  // Reported US cyber incidents (news-geolocated), US-wide regardless of focus.
+  'incidents-cyber': {
+    ttl: 15 * MIN,
+    keyEnv: null,
+    request: () => ({ url: gdeltCyberUrl(), headers: {} }),
+    normalize: (p) => normalizeGdeltCyber(p),
   },
   feodo: {
     ttl: 30 * MIN,

@@ -7,6 +7,8 @@ import {
   alertStates,
   nwsAlertsUrl,
   gdeltGeoUrl,
+  gdeltCyberUrl,
+  normalizeGdeltCyber,
   NORFOLK,
 } from './incidents.js';
 import { createThreatIntelMiddleware, FEEDS } from './threat-intel.js';
@@ -138,6 +140,37 @@ test('request URLs: US-wide vs 757', () => {
   assert.match(gdeltGeoUrl('world'), /sourcecountry%3AUS/);
   assert.match(gdeltGeoUrl('757'), /Norfolk/);
   assert.match(gdeltGeoUrl('757'), /timespan=48h/);
+});
+
+test('cyber incidents: lean US query, not the physical-emergency terms', () => {
+  const u = gdeltCyberUrl();
+  assert.match(u, /ransomware/);
+  assert.match(u, /sourcecountry%3AUS/);
+  assert.match(u, /timespan=72h/);
+  assert.doesNotMatch(u, /tornado|shooting|flooding/); // lean + cyber-specific
+});
+
+test('normalizeGdeltCyber keeps headlines + coords, namespaces ids, labels the rest', () => {
+  const payload = {
+    features: [
+      gdelt(-82.55, 35.6, 9, 'Asheville, North Carolina', '<a href="https://ex.com/a">Buncombe County hit by cyberattack</a>'),
+      gdelt(-80.84, 35.23, 4, 'Charlotte, North Carolina'), // no headline → honest fallback label
+    ],
+  };
+  const r = normalizeGdeltCyber(payload);
+  assert.equal(r.total, 2);
+  assert.ok(r.points.every((p) => p.id.startsWith('incidents-cyber:')));
+  const ash = r.points.find((p) => p.place === 'Asheville, North Carolina');
+  assert.equal(ash.title, 'Buncombe County hit by cyberattack'); // real headline kept verbatim
+  assert.ok(Math.abs(ash.lat - 35.6) < 0.01 && Math.abs(ash.lon + 82.55) < 0.01); // GDELT's own coords
+  const clt = r.points.find((p) => p.place === 'Charlotte, North Carolina');
+  assert.equal(clt.title, 'Reported cyber incident · Charlotte, North Carolina');
+  assert.equal(clt.kind, 'reported-cyber');
+});
+
+test('incidents-cyber feed is keyless and served US-wide (not focus-gated)', () => {
+  assert.equal(FEEDS['incidents-cyber'].keyEnv, null);
+  assert.ok(!FEEDS['incidents-cyber'].focusAware);
 });
 
 test('incident feeds are keyless, focus-aware, and served through the middleware', async () => {
