@@ -259,14 +259,12 @@ export function gdeltGeoUrl(focus) {
 // focused. These are NEWS LEADS geolocated to where GDELT places the story, not
 // attack telemetry: titles are the real headlines, honestly labeled as reports.
 const CYBER_TERMS = '(cyberattack OR ransomware OR "data breach" OR hacked)';
+const CYBER_QUERY = `${CYBER_TERMS} sourcecountry:US`;
+const NEWS_QUERY = `(${EVENT_TERMS}) sourcecountry:US`;
 
 /** GDELT GEO URL for reported US cyber incidents (US-wide, 72h — cyber news is sparser). */
 export function gdeltCyberUrl() {
-  const params = new URLSearchParams({
-    query: `${CYBER_TERMS} sourcecountry:US`,
-    format: 'GeoJSON',
-    timespan: '72h',
-  });
+  const params = new URLSearchParams({ query: CYBER_QUERY, format: 'GeoJSON', timespan: '72h' });
   return `https://api.gdeltproject.org/api/v2/geo/geo?${params}`;
 }
 
@@ -285,4 +283,91 @@ export function normalizeGdeltCyber(payload) {
     kind: 'reported-cyber',
   }));
   return { points, total: base.total };
+}
+
+// ── Fallback: GDELT DOC 2.0 API ────────────────────────────────────────────
+// GEO 2.0 (the geolocated feed) can 404 for long stretches. The DOC 2.0 API is
+// the maintained full-text sibling, but it returns ARTICLES with no coordinates.
+// So we place each article at the US state named in its headline (honest —
+// position from the place in the story, like GDELT does), or the US centroid
+// when no state is named. Always marked approximate; it never claims a precise
+// spot. When GEO recovers, the city-precise layer takes over again.
+
+const US_STATES = Object.freeze({
+  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA',
+  colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA',
+  hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA',
+  kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD',
+  massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO',
+  montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ',
+  'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH',
+  oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
+  'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT',
+  virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY',
+  'district of columbia': 'DC',
+});
+const US_CENTROID = Object.freeze({ lat: 39.83, lon: -98.58 });
+
+/** First US state named in a headline (longest match first, so "West Virginia" beats "Virginia"). */
+export function detectUsState(text) {
+  const t = ` ${String(text || '').toLowerCase().replace(/[^a-z ]+/g, ' ')} `;
+  let best = null;
+  for (const name of Object.keys(US_STATES)) {
+    if (t.includes(` ${name} `) && (!best || name.length > best.length)) best = name;
+  }
+  return best ? US_STATES[best] : null;
+}
+
+/** GDELT seendate ("20261210T153000Z") → ISO, or null. */
+function gdeltDate(v) {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/.exec(str(v));
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : null;
+}
+
+/** GDELT DOC 2.0 API URL (maintained full-text API) — the fallback when GEO is down. */
+export function gdeltDocUrl(query, timespan = '72h') {
+  const params = new URLSearchParams({
+    query, mode: 'ArtList', format: 'json', timespan, maxrecords: '75', sort: 'datedesc',
+  });
+  return `https://api.gdeltproject.org/api/v2/doc/doc?${params}`;
+}
+
+export const gdeltCyberDocUrl = () => gdeltDocUrl(CYBER_QUERY, '72h');
+export const gdeltNewsDocUrl = () => gdeltDocUrl(NEWS_QUERY, '24h');
+
+/**
+ * Normalize DOC 2.0 ArtList JSON into the shared point shape. No coordinates in
+ * the source, so every point is `approximate: true`, placed at the headline's US
+ * state (or the US centroid). Real headlines are kept and cited.
+ */
+export function normalizeGdeltDocIncidents(payload, { idPrefix = 'incidents-doc', titlePrefix = '' } = {}) {
+  const articles = Array.isArray(payload?.articles) ? payload.articles : [];
+  const seen = new Set();
+  const points = [];
+  for (const a of articles) {
+    const title = str(a?.title);
+    const url = str(a?.url);
+    const key = url || title;
+    if (!title || seen.has(key)) continue;
+    seen.add(key);
+    const code = detectUsState(title);
+    const center = code ? usStateCentroid(code) : null;
+    points.push({
+      id: `${idPrefix}:doc:${points.length}`,
+      lat: center ? center.lat : US_CENTROID.lat,
+      lon: center ? center.lon : US_CENTROID.lon,
+      title: titlePrefix ? `${titlePrefix}${title}` : title,
+      detail: center ? `${center.name} · reported (approx.)` : 'United States · reported (approx.)',
+      count: 1,
+      severity: 0.5,
+      country: 'US',
+      place: center ? center.name : 'United States (approx.)',
+      time: gdeltDate(a?.seendate),
+      approximate: true, // DOC has no coordinates — state/US-level placement only
+      items: [{ text: title, url: url || undefined }],
+      kind: 'reported-doc',
+    });
+    if (points.length >= 60) break;
+  }
+  return { points, total: points.length };
 }

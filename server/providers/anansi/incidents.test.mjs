@@ -9,6 +9,11 @@ import {
   gdeltGeoUrl,
   gdeltCyberUrl,
   normalizeGdeltCyber,
+  detectUsState,
+  gdeltDocUrl,
+  gdeltCyberDocUrl,
+  gdeltNewsDocUrl,
+  normalizeGdeltDocIncidents,
   NORFOLK,
 } from './incidents.js';
 import { createThreatIntelMiddleware, FEEDS } from './threat-intel.js';
@@ -171,6 +176,68 @@ test('normalizeGdeltCyber keeps headlines + coords, namespaces ids, labels the r
 test('incidents-cyber feed is keyless and served US-wide (not focus-gated)', () => {
   assert.equal(FEEDS['incidents-cyber'].keyEnv, null);
   assert.ok(!FEEDS['incidents-cyber'].focusAware);
+});
+
+test('detectUsState finds the state in a headline, longest match wins', () => {
+  assert.equal(detectUsState('North Carolina county hit by ransomware'), 'NC');
+  assert.equal(detectUsState('West Virginia town breached'), 'WV'); // not Virginia
+  assert.equal(detectUsState('Breach disrupts services'), null);
+  assert.equal(detectUsState('ATTACK ON OHIO UTILITY'), 'OH'); // case-insensitive
+});
+
+test('DOC fallback URLs use the maintained DOC API, not GEO', () => {
+  const u = gdeltDocUrl('ransomware sourcecountry:US');
+  assert.match(u, /\/api\/v2\/doc\/doc\?/);
+  assert.match(u, /mode=ArtList/);
+  assert.match(u, /format=json/);
+  assert.match(u, /sort=datedesc/);
+  assert.match(gdeltCyberDocUrl(), /ransomware/);
+  assert.match(gdeltNewsDocUrl(), /\/doc\/doc\?/);
+});
+
+test('normalizeGdeltDocIncidents places articles by state, else US centroid, always approximate', () => {
+  const payload = { articles: [
+    { title: 'North Carolina county hit by ransomware', url: 'https://ex.com/nc', seendate: '20261210T120000Z' },
+    { title: 'Hospital cyberattack disrupts services', url: 'https://ex.com/h', seendate: '20261210T130000Z' },
+    { title: 'North Carolina county hit by ransomware', url: 'https://ex.com/nc' }, // dupe → dropped
+  ]};
+  const r = normalizeGdeltDocIncidents(payload, { idPrefix: 'incidents-cyber' });
+  assert.equal(r.total, 2);
+  assert.ok(r.points.every((p) => p.approximate === true && p.kind === 'reported-doc'));
+  assert.ok(r.points.every((p) => p.id.startsWith('incidents-cyber:doc:')));
+  const nc = r.points.find((p) => p.title.startsWith('North Carolina'));
+  assert.match(nc.place, /North Carolina/); // state-level, from the headline
+  assert.equal(nc.time, '2026-12-10T12:00:00Z');
+  const other = r.points.find((p) => p.title.startsWith('Hospital'));
+  assert.equal(other.place, 'United States (approx.)'); // no state named
+  assert.ok(Math.abs(other.lat - 39.83) < 0.1 && Math.abs(other.lon + 98.58) < 0.1);
+});
+
+test('incidents-cyber falls back to the DOC API when GEO 2.0 404s', async () => {
+  const seen = [];
+  const mw = createThreatIntelMiddleware({
+    envSource: {},
+    clock: () => 1_000,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      seen.push(u);
+      if (u.includes('/geo/geo')) return { ok: false, status: 404, text: async () => 'Not Found' };
+      if (u.includes('/doc/doc')) return {
+        ok: true, status: 200,
+        text: async () => JSON.stringify({ articles: [
+          { title: 'Texas city hit by cyberattack', url: 'https://ex.com/tx', seendate: '20261210T120000Z' },
+        ] }),
+      };
+      throw new Error(`unexpected url ${u}`);
+    },
+  });
+  const body = await mw.get('incidents-cyber', 'world');
+  assert.equal(body.status, 'ok'); // served from the fallback, not DEGRADED
+  assert.equal(body.points.length, 1);
+  assert.equal(body.points[0].approximate, true);
+  assert.match(body.points[0].place, /Texas/);
+  assert.ok(seen.some((u) => u.includes('/geo/geo')), 'GEO was tried first');
+  assert.ok(seen.some((u) => u.includes('/doc/doc')), 'DOC fallback was used');
 });
 
 test('incident feeds are keyless, focus-aware, and served through the middleware', async () => {

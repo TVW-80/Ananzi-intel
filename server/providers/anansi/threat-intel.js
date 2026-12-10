@@ -24,7 +24,7 @@ import {
   normalizeShodanFacets,
 } from './threat-feeds.js';
 import { loadSundownFeed } from './sundown.js';
-import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber } from './incidents.js';
+import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltCyberDocUrl, gdeltNewsDocUrl, normalizeGdeltDocIncidents } from './incidents.js';
 
 const USER_AGENT = 'Anansi/1.0 (personal threat-intel dashboard)';
 const TIMEOUT_MS = 30_000;
@@ -70,6 +70,9 @@ export const FEEDS = Object.freeze({
     focusAware: true,
     request: (_e, _now, focus) => ({ url: gdeltGeoUrl(focus), headers: {} }),
     normalize: (p, focus) => normalizeGdeltEvents(p, focus),
+    // GEO 2.0 can 404 for long stretches; fall back to the maintained DOC API
+    // (US state-level, approximate). Auto-upgrades when GEO recovers.
+    fallback: () => ({ url: gdeltNewsDocUrl(), normalize: (p) => normalizeGdeltDocIncidents(p, { idPrefix: 'incidents-news' }) }),
   },
   // Reported US cyber incidents (news-geolocated), US-wide regardless of focus.
   'incidents-cyber': {
@@ -77,6 +80,7 @@ export const FEEDS = Object.freeze({
     keyEnv: null,
     request: () => ({ url: gdeltCyberUrl(), headers: {} }),
     normalize: (p) => normalizeGdeltCyber(p),
+    fallback: () => ({ url: gdeltCyberDocUrl(), normalize: (p) => normalizeGdeltDocIncidents(p, { idPrefix: 'incidents-cyber' }) }),
   },
   feodo: {
     ttl: 30 * MIN,
@@ -199,6 +203,19 @@ export function createThreatIntelMiddleware({
     if (!req) {
       return { feed: name, status: 'key-required', keyEnv: feed.keyEnv, updatedAt: null, error: `Needs ${feed.keyEnv} — paste it in POWER UP (bottom-right chip)`, points: [], total: 0 };
     }
+    try {
+      return await fetchAndNormalize(name, feed, req, feed.normalize, now, focus);
+    } catch (primaryErr) {
+      // Opt-in fallback: when the primary upstream fails (e.g. GEO 2.0 → 404),
+      // try a secondary source with its own normalizer before giving up.
+      if (!feed.fallback) throw primaryErr;
+      const freq = feed.fallback(envSource, now, focus);
+      if (!freq) throw primaryErr;
+      return await fetchAndNormalize(name, feed, freq, freq.normalize || feed.normalize, now, focus);
+    }
+  }
+
+  async function fetchAndNormalize(name, feed, req, normalize, now, focus) {
     const label = req.redact ? `${name} upstream` : req.url;
     const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json', ...req.headers };
     let res;
@@ -254,7 +271,7 @@ export function createThreatIntelMiddleware({
         } catch { /* secondary is best-effort */ }
       }
     }
-    const { points, total } = feed.normalize(payload, focus, extra);
+    const { points, total } = normalize(payload, focus, extra);
     return { feed: name, status: 'ok', keyEnv: feed.keyEnv, updatedAt: new Date(now).toISOString(), error: null, points, total };
   }
 
