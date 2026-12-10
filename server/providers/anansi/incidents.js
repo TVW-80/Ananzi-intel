@@ -222,8 +222,10 @@ export function normalizeGdeltEvents(payload, focus = 'world') {
   return { points, total: rows.length };
 }
 
-const EVENT_TERMS =
-  'shooting OR explosion OR "structure fire" OR "plane crash" OR evacuation OR tornado OR flooding OR "power outage" OR "state of emergency" OR derailment';
+// Lean on purpose: GDELT's GEO API 404s on over-complex queries (the old
+// 10-clause list with quoted phrases was returning HTTP 404). Five single-word
+// terms cover the major physical emergencies and reliably return.
+const EVENT_TERMS = 'shooting OR explosion OR wildfire OR tornado OR flooding';
 const HAMPTON_ROADS_TERMS =
   '(Norfolk OR "Virginia Beach" OR Chesapeake OR "Newport News" OR Hampton OR Portsmouth OR Suffolk OR Williamsburg)';
 
