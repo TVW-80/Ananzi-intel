@@ -190,6 +190,26 @@ test('detectUsState finds the state in a headline, longest match wins', () => {
   assert.equal(detectUsState('ATTACK ON OHIO UTILITY'), 'OH'); // case-insensitive
 });
 
+test('detectUsState tier 2: explicit "City, ST" names the state', () => {
+  assert.equal(detectUsState('Ransomware hits hospital in Tulsa, OK'), 'OK');
+  assert.equal(detectUsState('Breach reported in Asheville, NC this morning'), 'NC');
+  assert.equal(detectUsState('Washington, DC agency discloses incident'), 'DC');
+  // A capitalized place word is required before the comma, so prose "OK" is not Oklahoma:
+  assert.equal(detectUsState('The vendor said, OK, we will respond'), null);
+  // A full state name still wins over a trailing code:
+  assert.equal(detectUsState('North Carolina firm in Dallas, TX office'), 'NC');
+});
+
+test('detectUsState tier 3: unambiguous city resolves, ambiguous city does not', () => {
+  assert.equal(detectUsState('Asheville water utility knocked offline'), 'NC');
+  assert.equal(detectUsState('Phishing campaign targets Seattle schools'), 'WA');
+  assert.equal(detectUsState('Attackers breach a Chicago logistics firm'), 'IL');
+  // Ambiguous names are intentionally NOT in the table -> null, never a guess:
+  assert.equal(detectUsState('Outage reported across Portland'), null);
+  assert.equal(detectUsState('Charleston clinic investigates breach'), null);
+  assert.equal(detectUsState('Columbus data center outage'), null);
+});
+
 test('DOC fallback URLs use the maintained DOC API, not GEO', () => {
   const u = gdeltDocUrl('ransomware sourcecountry:US');
   assert.match(u, /\/api\/v2\/doc\/doc\?/);

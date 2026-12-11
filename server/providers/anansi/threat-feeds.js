@@ -153,14 +153,104 @@ const US_STATES = Object.freeze({
   'district of columbia': 'DC',
 });
 
-/** First US state named in text (longest match wins, so "West Virginia" beats "Virginia"). */
+const STATE_CODES = new Set(Object.values(US_STATES)); // valid USPS codes incl. DC
+
+// Curated map of UNAMBIGUOUS major US cities → state code. A city is listed only
+// when one state is overwhelmingly its referent in US news. Genuinely split names
+// (Portland OR/ME, Charleston SC/WV, Columbus OH/GA, Springfield, Jackson, Aurora,
+// Arlington, Richmond, Wilmington, Kansas City…) are deliberately omitted so we
+// skip rather than fabricate a location. Full state names and "City, ST" both win
+// over this table. Keys are lowercase, letters/spaces only (matches the detector's
+// normalization). Keep names distinctive to avoid false positives from common words.
+const US_CITIES = Object.freeze((() => {
+  const byState = {
+    AL: ['huntsville', 'tuscaloosa'],
+    AK: ['anchorage', 'juneau'],
+    AZ: ['phoenix', 'tucson', 'scottsdale', 'tempe'],
+    AR: ['little rock'],
+    CA: ['los angeles', 'san francisco', 'san diego', 'san jose', 'sacramento', 'oakland', 'fresno', 'long beach', 'anaheim', 'palo alto', 'berkeley', 'santa monica', 'silicon valley'],
+    CO: ['denver', 'boulder', 'colorado springs'],
+    CT: ['hartford', 'new haven', 'stamford'],
+    FL: ['miami', 'orlando', 'tampa', 'jacksonville', 'tallahassee', 'fort lauderdale', 'boca raton', 'sarasota'],
+    GA: ['atlanta', 'savannah'],
+    HI: ['honolulu'],
+    ID: ['boise'],
+    IL: ['chicago', 'naperville', 'evanston'],
+    IN: ['indianapolis', 'fort wayne'],
+    IA: ['des moines', 'cedar rapids'],
+    KS: ['wichita', 'topeka'],
+    KY: ['louisville'],
+    LA: ['new orleans', 'baton rouge', 'shreveport'],
+    ME: ['bangor'],
+    MD: ['baltimore', 'annapolis'],
+    MA: ['boston', 'cambridge', 'worcester'],
+    MI: ['detroit', 'ann arbor', 'grand rapids'],
+    MN: ['minneapolis', 'st paul', 'saint paul'],
+    MS: ['biloxi', 'gulfport'],
+    MO: ['st louis', 'saint louis'],
+    MT: ['billings', 'bozeman'],
+    NE: ['omaha'],
+    NV: ['las vegas', 'reno'],
+    NJ: ['newark', 'jersey city', 'trenton', 'atlantic city'],
+    NM: ['albuquerque', 'santa fe'],
+    NY: ['buffalo', 'brooklyn', 'manhattan', 'syracuse', 'bronx', 'queens'],
+    NC: ['charlotte', 'raleigh', 'asheville', 'greensboro', 'durham', 'winston salem', 'chapel hill'],
+    ND: ['fargo', 'bismarck'],
+    OH: ['cleveland', 'cincinnati', 'dayton', 'toledo', 'akron'],
+    OK: ['oklahoma city', 'tulsa'],
+    OR: ['eugene', 'beaverton'],
+    PA: ['philadelphia', 'pittsburgh', 'harrisburg', 'allentown', 'scranton'],
+    RI: ['providence'],
+    SC: ['myrtle beach'],
+    SD: ['sioux falls'],
+    TN: ['nashville', 'memphis', 'knoxville', 'chattanooga'],
+    TX: ['houston', 'dallas', 'austin', 'san antonio', 'fort worth', 'el paso', 'lubbock', 'corpus christi', 'galveston'],
+    UT: ['salt lake city', 'provo'],
+    VT: ['montpelier'],
+    VA: ['virginia beach', 'norfolk', 'roanoke', 'blacksburg'],
+    WA: ['seattle', 'tacoma', 'spokane', 'bellevue', 'redmond'],
+    WV: ['morgantown'],
+    WI: ['milwaukee', 'green bay'],
+    WY: ['cheyenne', 'casper'],
+  };
+  const m = {};
+  for (const [code, cities] of Object.entries(byState)) for (const c of cities) m[c] = code;
+  return m;
+})());
+
+/**
+ * US state code for a piece of text, or null. Three tiers, most authoritative first:
+ *   1. a full state name anywhere (longest match wins, so "West Virginia" beats "Virginia");
+ *   2. an explicit "Place, ST" where ST is a real USPS code (the text itself names the state);
+ *   3. a curated unambiguous major city (e.g. "Asheville" → NC). Split city names are
+ *      omitted from the table, so an ambiguous city yields null rather than a guess.
+ * Placement remains state-level/approximate — this only widens what gets recognized.
+ */
 export function detectUsState(text) {
-  const t = ` ${String(text || '').toLowerCase().replace(/[^a-z ]+/g, ' ')} `;
+  const raw = String(text || '');
+  const t = ` ${raw.toLowerCase().replace(/[^a-z ]+/g, ' ')} `;
+  // Tier 0 — "Washington, D.C." / "Washington DC": the capital, not the state of
+  // Washington. Checked first because tier 1 would otherwise match "washington" -> WA.
+  if (/\bwashington,?\s*d\.?\s*c\.?\b/i.test(raw)) return 'DC';
+  // Tier 1 — full state name.
   let best = null;
   for (const name of Object.keys(US_STATES)) {
     if (t.includes(` ${name} `) && (!best || name.length > best.length)) best = name;
   }
-  return best ? US_STATES[best] : null;
+  if (best) return US_STATES[best];
+  // Tier 2 — "Place, ST" with a valid state code (requires a capitalized place word
+  // before the comma, so prose like "well, OK" is not read as Oklahoma).
+  const re = /\b[A-Z][A-Za-z.'-]+,\s*([A-Z]{2})(?![A-Za-z])/g;
+  let m;
+  while ((m = re.exec(raw))) {
+    if (STATE_CODES.has(m[1])) return m[1];
+  }
+  // Tier 3 — curated unambiguous city (longest match wins).
+  let city = null;
+  for (const name of Object.keys(US_CITIES)) {
+    if (t.includes(` ${name} `) && (!city || name.length > city.length)) city = name;
+  }
+  return city ? US_CITIES[city] : null;
 }
 
 // ── ransomware leak-site victims: ransomware.live + ThreatCluster, merged ─────
