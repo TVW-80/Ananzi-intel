@@ -9,7 +9,9 @@
 // Nothing here invents a location: NWS alerts without a point are placed at
 // their state's center (approximate), and news clusters keep GDELT's own
 // coordinates. Both are labeled with their source in the popover.
-import { usStateCentroid } from './threat-feeds.js';
+import { usStateCentroid, detectUsState } from './threat-feeds.js';
+
+export { detectUsState }; // defined in threat-feeds.js (shared with ransomware); re-exported for callers here
 
 /** Norfolk, VA: the center of the 757 focus. */
 export const NORFOLK = Object.freeze({ lat: 36.85, lon: -76.29 });
@@ -293,30 +295,7 @@ export function normalizeGdeltCyber(payload) {
 // when no state is named. Always marked approximate; it never claims a precise
 // spot. When GEO recovers, the city-precise layer takes over again.
 
-const US_STATES = Object.freeze({
-  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA',
-  colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA',
-  hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA',
-  kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD',
-  massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO',
-  montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ',
-  'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH',
-  oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
-  'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT',
-  virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY',
-  'district of columbia': 'DC',
-});
 const US_CENTROID = Object.freeze({ lat: 39.83, lon: -98.58 });
-
-/** First US state named in a headline (longest match first, so "West Virginia" beats "Virginia"). */
-export function detectUsState(text) {
-  const t = ` ${String(text || '').toLowerCase().replace(/[^a-z ]+/g, ' ')} `;
-  let best = null;
-  for (const name of Object.keys(US_STATES)) {
-    if (t.includes(` ${name} `) && (!best || name.length > best.length)) best = name;
-  }
-  return best ? US_STATES[best] : null;
-}
 
 /** GDELT seendate ("20261210T153000Z") → ISO, or null. */
 function gdeltDate(v) {

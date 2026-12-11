@@ -74,6 +74,8 @@ export function createAiSecIntelMiddleware({
         { json: true },
       ), { now }),
     },
+    // CISA cybersecurity advisories (RSS) — context on what CISA is warning about.
+    feedSource('cisa-advisories', 'CISA Advisories', 'vulns', 'https://www.cisa.gov/cybersecurity-advisories/all.xml', normalizeResearchFeed),
     {
       id: 'ghsa', label: 'GitHub Advisories', bucket: 'vulns',
       fetch: async (now) => {

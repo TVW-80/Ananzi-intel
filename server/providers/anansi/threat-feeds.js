@@ -138,6 +138,31 @@ export function normalizeAbuseIpdb(payload) {
   return groupByCountry('abuseipdb', records, { title: (g) => `${g.count} reported` });
 }
 
+// ── US state detection (shared with incidents.js) ───────────────────────────
+const US_STATES = Object.freeze({
+  alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA',
+  colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA',
+  hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA',
+  kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD',
+  massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO',
+  montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ',
+  'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH',
+  oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC',
+  'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT',
+  virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY',
+  'district of columbia': 'DC',
+});
+
+/** First US state named in text (longest match wins, so "West Virginia" beats "Virginia"). */
+export function detectUsState(text) {
+  const t = ` ${String(text || '').toLowerCase().replace(/[^a-z ]+/g, ' ')} `;
+  let best = null;
+  for (const name of Object.keys(US_STATES)) {
+    if (t.includes(` ${name} `) && (!best || name.length > best.length)) best = name;
+  }
+  return best ? US_STATES[best] : null;
+}
+
 // ── ransomware leak-site victims: ransomware.live + ThreatCluster, merged ─────
 // `extra` is the optional ThreatCluster dark-web victims payload ({victims:[…]}),
 // fetched best-effort by the middleware. Two aggregators, deduped by victim+group
@@ -172,7 +197,40 @@ export function normalizeRansomware(payload, _focus, extra = null) {
     if (!v || typeof v !== 'object') continue;
     add(v.victim, str(v.group), str(v.sector), v.country, toTime(v.discovered));
   }
-  return groupByCountry('ransomware', records, { title: (g) => `${g.count} victims` });
+  // US victims whose name/sector names a state (often government: "State of X",
+  // "X County", "City, State") get placed at that state — ransomware.live only
+  // gives org-name + country, so the rest stay at the country dot. Approximate.
+  const stateGroups = new Map();
+  const rest = [];
+  for (const rec of records) {
+    const code = iso2(rec.country) === 'US' ? detectUsState(rec.text) : null;
+    if (!code) { rest.push(rec); continue; }
+    if (!stateGroups.has(code)) stateGroups.set(code, []);
+    stateGroups.get(code).push(rec);
+  }
+  const statePoints = [];
+  for (const [code, recs] of stateGroups) {
+    const c = usStateCentroid(code);
+    if (!c) { rest.push(...recs); continue; }
+    const latest = recs.reduce((m, r) => (r.time && (!m || r.time > m) ? r.time : m), null);
+    statePoints.push({
+      id: `ransomware:us-${code}`,
+      lat: c.lat, lon: c.lon,
+      country: 'US', place: c.name,
+      title: `${recs.length} victim${recs.length > 1 ? 's' : ''}`,
+      detail: `${c.name} · ${recs.length}`,
+      count: recs.length,
+      severity: 0.5,
+      time: latest,
+      approximate: true,
+      items: recs
+        .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')))
+        .slice(0, MAX_ITEMS)
+        .map((r) => ({ text: r.text, time: r.time || null })),
+    });
+  }
+  const grouped = groupByCountry('ransomware', rest, { title: (g) => `${g.count} victims` });
+  return { points: [...statePoints, ...grouped.points], total: records.length };
 }
 
 // ── IODA (Georgia Tech): Internet outage scores per country / US state ──────

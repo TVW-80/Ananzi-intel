@@ -99,7 +99,7 @@ test('first request sweeps every source, merges KEV + GHSA on CVE, then serves f
   assert.equal(first.status, 200);
   assert.equal(first.headers['x-ai-sec-cache'], 'MISS');
   const snapshot = json(first);
-  assert.equal(snapshot.sources.length, 10);
+  assert.equal(snapshot.sources.length, 11); // +1: CISA Advisories
   assert.ok(snapshot.sources.every((source) => source.ok));
   assert.equal(snapshot.vulns.length, 1);
   assert.equal(snapshot.vulns[0].exploited, 'kev');
@@ -118,7 +118,7 @@ test('concurrent requests share one upstream sweep (single-flight)', quiet(async
   const { middleware, calls } = setup();
   const [a, b, c] = await Promise.all([invoke(middleware), invoke(middleware), invoke(middleware)]);
   assert.deepEqual([a.status, b.status, c.status], [200, 200, 200]);
-  assert.equal(calls.length, 10, 'ten sources fetched exactly once for three clients');
+  assert.equal(calls.length, 11, 'eleven sources fetched exactly once for three clients');
 }));
 
 test('a failing source keeps its last-good items, reports stale + the TLS cause, and retries sooner', quiet(async () => {

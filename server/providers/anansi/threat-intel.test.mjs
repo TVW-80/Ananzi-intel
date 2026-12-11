@@ -78,6 +78,21 @@ test('normalizeRansomware merges the ThreatCluster secondary feed and dedupes sh
   assert.equal(normalizeRansomware(primary).points[0].country, 'US');
 });
 
+test('normalizeRansomware places US victims that name a state at the state, rest at country', () => {
+  const rw = normalizeRansomware([
+    { victim: 'State of Nevada', group: 'lockbit', country: 'US', attackdate: '2026-12-01' },
+    { victim: 'Acme Corp', group: 'blackcat', country: 'US' }, // no state → US country dot
+    { victim: 'Berlin GmbH', group: 'akira', country: 'DE' }, // non-US untouched
+  ]);
+  const byPlace = Object.fromEntries(rw.points.map((p) => [p.place, p]));
+  assert.equal(byPlace.Nevada.id, 'ransomware:us-NV'); // state-level dot
+  assert.equal(byPlace.Nevada.approximate, true);
+  assert.equal(byPlace.Nevada.country, 'US');
+  assert.ok(byPlace['United States'], 'the stateless US victim stays at the country dot');
+  assert.ok(byPlace.Germany, 'non-US victims are untouched');
+  assert.equal(rw.total, 3);
+});
+
 test('IODA scores map to countries or US states; zero scores are dropped', () => {
   const countries = normalizeIoda({ data: [
     { entity: { code: 'IR', name: 'Iran' }, scores: { overall: 1e6 }, event_cnt: 4 },
