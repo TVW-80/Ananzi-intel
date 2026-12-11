@@ -54,12 +54,26 @@ is easiest for you — the Code node downstream just needs the CSV **text** in
 
 - **Easiest / most reliable:** download the CSV from the portal yourself
   periodically and host it somewhere n8n can GET (an internal URL, an S3/HTTP
-  mirror, or an n8n **Read Binary File**). Point the node at that.
+  mirror, a secret GitHub Gist raw link, or an n8n **Read Binary File**). Point
+  the node at that. **Set the HTTP node's `Response Format` to `Text` (String)**
+  so the CSV lands in `$json.data` — on `JSON`/autodetect the Code node gets
+  nothing.
 - **Direct:** reproduce the portal's CSV POST (method `POST`, the JSF form
   fields + `javax.faces.ViewState`) in the HTTP node. Fragile across HHS changes.
-- The Code node already maps the standard HHS columns: *Name of Covered Entity,
-  State, Covered Entity Type, Individuals Affected, Breach Submission Date, Type
-  of Breach.* If HHS renames a column, adjust the `col('…')` lookups.
+- The Code node maps the standard HHS columns: *Name of Covered Entity, State,
+  Covered Entity Type, Individuals Affected, Breach Submission Date, Type of
+  Breach.*
+
+### Header gotcha (handled)
+
+HHS's CSV export **mangles two header cells into JSF component ids** — the
+first column (`Name of Covered Entity`) and the web-description column come out
+as `javax.faces.component.UIPanel@…`. The column *order* is stable, so the Code
+node now falls back to fixed positions (entity=0, state=1, type=2, individuals=3,
+date=4, breach=5) when a header name isn't found. Without this the entity lookup
+returned −1 and the row filter dropped **every** record, yielding an empty layer
+that still reported "live." Rows with a blank `State` (e.g. Puerto Rico, not in
+the 50-state centroid table) are skipped on the F.A.N.G.S side.
 
 If your source is already JSON (not CSV), replace the Code node body with a map
 to the contract shape above.
