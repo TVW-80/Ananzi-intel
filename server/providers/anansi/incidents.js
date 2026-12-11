@@ -449,6 +449,54 @@ export function normalizeHhsBreaches(payload) {
   return { points, total: points.length };
 }
 
+// State Attorney General breach-notification notices, aggregated across many
+// state portals by a config-driven n8n workflow and served as one clean feed.
+// Same contract as HHS but each notice may carry a `url` to the AG filing.
+// State-level/approximate: AG notices give the covered entity's state, not an
+// address. DEGRADED until the n8n workflow is imported + active.
+export function normalizeAgBreaches(payload) {
+  const items = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : [];
+  const byState = new Map();
+  for (const it of items) {
+    const c = usStateCentroid(str(it?.state));
+    if (!c) continue; // need a US state to place it
+    if (!byState.has(c.code)) byState.set(c.code, []);
+    byState.get(c.code).push(it);
+  }
+  const points = [];
+  for (const [, recs] of byState) {
+    const c = usStateCentroid(recs[0].state);
+    const affected = recs.reduce((n, r) => n + (Number(r.individuals) || 0), 0);
+    let latest = null;
+    for (const r of recs) {
+      const t = Date.parse(str(r.submitted || r.date || r.reported || ''));
+      if (Number.isFinite(t)) {
+        const iso = new Date(t).toISOString();
+        if (!latest || iso > latest) latest = iso;
+      }
+    }
+    points.push({
+      id: `ag-breach:${c.code}`,
+      lat: c.lat,
+      lon: c.lon,
+      country: 'US',
+      place: c.name,
+      title: `${recs.length} AG notice${recs.length > 1 ? 's' : ''}`,
+      detail: affected ? `${c.name} · ${affected.toLocaleString('en-US')} affected` : c.name,
+      count: recs.length,
+      severity: 0.55,
+      time: latest,
+      approximate: true, // AG notice gives the entity's state, not an address
+      items: recs.slice(0, 12).map((r) => ({
+        text: `${str(r.entity) || str(r.name) || 'Unknown entity'}${r.individuals ? ` — ${Number(r.individuals).toLocaleString('en-US')}` : ''}${r.breachType || r.type ? ` · ${str(r.breachType || r.type)}` : ''}`,
+        url: str(r.url) || undefined,
+      })),
+      kind: 'ag-breach',
+    });
+  }
+  return { points, total: points.length };
+}
+
 /**
  * Normalize SEC 8-K cyber-incident disclosures (Item 1.05), served by the n8n
  * `sec-cyber` webhook. These are public companies disclosing a MATERIAL cyber

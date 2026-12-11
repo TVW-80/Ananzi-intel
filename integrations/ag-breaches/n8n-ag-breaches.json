@@ -1,0 +1,78 @@
+{
+  "name": "FANGS — State AG Breach Notices",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "ag-breaches",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-ag",
+      "name": "Webhook (GET /ag-breaches)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "ag-breaches"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// State AG breach-notification aggregator for F.A.N.G.S — \"State AG Breach Notices\".\n// Returns the shared contract: { items: [ { entity, state, individuals?, submitted?, breachType?, url? } ] }\n// F.A.N.G.S groups by state and places each dot at the state centroid (approximate).\n//\n// HOW TO EXTEND: each entry in SOURCES is ONE state's portal + how to read it.\n// Add a state by appending one entry. Every entry is BEST-EFFORT and must be\n// VALIDATED against the live page (this n8n box can reach the portals; finalize\n// the exact URL/columns/selector there). A source that fails or is blocked is\n// skipped — it never takes down the others.\n//\n//   type 'csv'  -> options.columns {entity, individuals?, submitted?, breachType?}, options.hasHeader\n//   type 'json' -> options.path \"a.b.c\" to the array, options.fields {entity, state?, individuals?, submitted?, breachType?, url?}\n//   type 'html' -> options.rowRe  (a RegExp source with named groups: entity, individuals?, submitted?)\n\nconst SOURCES = [\n  // Maine AG — the most complete machine-readable breach list in the US; most\n  // national breaches appear here (companies notify ME for any ME resident).\n  { state: 'ME', type: 'csv', url: 'https://www.maine.gov/agviewer/content/ag/985235c7-cb95-4be2-8792-a1252b4f8318/list.csv',\n    options: { hasHeader: true, columns: { entity: 'Entity Name', individuals: 'Total number of persons affected (including residents)', submitted: 'Date(s) Breach Occurred' } } },\n  // California AG — searchable list (HTML). Finalize rowRe, or switch to 'json' if an endpoint exists.\n  { state: 'CA', type: 'html', url: 'https://oag.ca.gov/privacy/databreach/list',\n    options: { rowRe: '<tr[^>]*>\\\\s*<td[^>]*>\\\\s*<a[^>]*>(?<entity>[^<]+)</a>.*?<td[^>]*>(?<submitted>[^<]+)</td>' } },\n  // Washington AG data-breach notifications (HTML). Finalize rowRe.\n  { state: 'WA', type: 'html', url: 'https://www.atg.wa.gov/data-breach-notifications',\n    options: { rowRe: '<tr[^>]*>\\\\s*<td[^>]*>(?<entity>[^<]+)</td>.*?<td[^>]*>(?<submitted>[^<]+)</td>' } },\n  // Oregon DOJ consumer breach list (HTML). Finalize rowRe.\n  { state: 'OR', type: 'html', url: 'https://justice.oregon.gov/consumer/DataBreach/',\n    options: { rowRe: '<tr[^>]*>\\\\s*<td[^>]*>(?<entity>[^<]+)</td>.*?<td[^>]*>(?<submitted>[^<]+)</td>' } },\n  // Massachusetts OCABR breach report list (HTML/annual). Finalize rowRe.\n  { state: 'MA', type: 'html', url: 'https://www.mass.gov/lists/data-breach-reports',\n    options: { rowRe: '<tr[^>]*>\\\\s*<td[^>]*>(?<entity>[^<]+)</td>.*?<td[^>]*>(?<submitted>[^<]+)</td>' } },\n  // Vermont AG breach list (HTML). Finalize rowRe.\n  { state: 'VT', type: 'html', url: 'https://ago.vermont.gov/data-breaches',\n    options: { rowRe: '<tr[^>]*>\\\\s*<td[^>]*>(?<entity>[^<]+)</td>.*?<td[^>]*>(?<submitted>[^<]+)</td>' } },\n  // Maryland AG breach notices (HTML). Finalize rowRe.\n  { state: 'MD', type: 'html', url: 'https://www.marylandattorneygeneral.gov/Pages/IdentityTheft/breachnotices.aspx',\n    options: { rowRe: '<tr[^>]*>\\\\s*<td[^>]*>(?<entity>[^<]+)</td>.*?<td[^>]*>(?<submitted>[^<]+)</td>' } },\n];\n\nconst UA = 'FANGS-OSINT/1.0 (+https://github.com/TVW-80)'; // set a real contact if a portal requires one\nconst MAX_PER_STATE = 300;\n\nfunction parseCsv(s) {\n  const rows = []; let i = 0, f = '', row = [], q = false;\n  while (i < s.length) {\n    const c = s[i];\n    if (q) { if (c === '\"') { if (s[i + 1] === '\"') { f += '\"'; i++; } else q = false; } else f += c; }\n    else {\n      if (c === '\"') q = true;\n      else if (c === ',') { row.push(f); f = ''; }\n      else if (c === '\\n' || c === '\\r') { if (c === '\\r' && s[i + 1] === '\\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }\n      else f += c;\n    }\n    i++;\n  }\n  if (f !== '' || row.length) { row.push(f); rows.push(row); }\n  return rows;\n}\nconst num = (v) => { const n = Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };\nconst clean = (v) => String(v == null ? '' : v).replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/\\s+/g, ' ').trim();\n\nconst items = [];\nfor (const src of SOURCES) {\n  try {\n    const body = await this.helpers.httpRequest({ method: 'GET', url: src.url, headers: { 'User-Agent': UA }, json: false, timeout: 20000 });\n    const text = typeof body === 'string' ? body : JSON.stringify(body);\n    if (src.type === 'csv') {\n      const table = parseCsv(text);\n      const header = (src.options.hasHeader ? (table.shift() || []) : []).map((h) => clean(h).toLowerCase());\n      const ci = (name) => (name ? header.indexOf(String(name).toLowerCase()) : -1);\n      const iE = ci(src.options.columns.entity), iN = ci(src.options.columns.individuals), iS = ci(src.options.columns.submitted), iB = ci(src.options.columns.breachType);\n      for (const r of table.slice(0, MAX_PER_STATE)) {\n        const entity = clean(iE >= 0 ? r[iE] : r[0]);\n        if (!entity) continue;\n        items.push({ entity, state: src.state, individuals: num(r[iN]), submitted: iS >= 0 ? clean(r[iS]) : undefined, breachType: iB >= 0 ? clean(r[iB]) : undefined });\n      }\n    } else if (src.type === 'json') {\n      const data = typeof body === 'string' ? JSON.parse(body) : body;\n      const arr = src.options.path ? src.options.path.split('.').reduce((o, k) => (o ? o[k] : undefined), data) : data;\n      const f = src.options.fields || {};\n      for (const o of (Array.isArray(arr) ? arr : []).slice(0, MAX_PER_STATE)) {\n        const entity = clean(f.entity ? o[f.entity] : o.entity);\n        if (!entity) continue;\n        items.push({ entity, state: clean(f.state ? o[f.state] : '') || src.state, individuals: num(f.individuals ? o[f.individuals] : o.individuals), submitted: f.submitted ? clean(o[f.submitted]) : undefined, breachType: f.breachType ? clean(o[f.breachType]) : undefined, url: f.url ? clean(o[f.url]) : undefined });\n      }\n    } else if (src.type === 'html') {\n      const re = new RegExp(src.options.rowRe, 'gis');\n      let m, n = 0;\n      while ((m = re.exec(text)) && n < MAX_PER_STATE) {\n        const g = m.groups || {};\n        const entity = clean(g.entity);\n        if (!entity) continue;\n        items.push({ entity, state: src.state, individuals: num(g.individuals), submitted: g.submitted ? clean(g.submitted) : undefined, url: src.url });\n        n++;\n      }\n    }\n  } catch (e) {\n    // one blocked/failed portal must never take down the rest\n    continue;\n  }\n}\n\nreturn [{ json: { items } }];\n"
+      },
+      "id": "code-ag",
+      "name": "AG portals -> items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "respond-ag",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (GET /ag-breaches)": {
+      "main": [
+        [
+          {
+            "node": "AG portals -> items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AG portals -> items": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

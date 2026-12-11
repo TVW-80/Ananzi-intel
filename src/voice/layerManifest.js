@@ -434,6 +434,7 @@ export const VOICE_OFF_LAYERS = Object.freeze({
   'cyber-us-incidents': 'Anansi: personal threat-intel research layer',
   'cyber-us-breaches': 'Anansi: personal threat-intel research layer',
   'cyber-us-sec': 'Anansi: personal threat-intel research layer',
+  'cyber-us-ag': 'Anansi: personal threat-intel research layer',
   'cyber-internet-outages': 'Anansi: personal threat-intel research layer',
   'cyber-outage-reports': 'Anansi: personal threat-intel research layer',
   'cyber-ics-exposure': 'Anansi: personal threat-intel research layer',

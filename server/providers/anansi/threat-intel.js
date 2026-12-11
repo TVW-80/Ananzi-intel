@@ -24,7 +24,7 @@ import {
   normalizeShodanFacets,
 } from './threat-feeds.js';
 import { loadSundownFeed } from './sundown.js';
-import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_FEEDS, normalizeHhsBreaches, normalizeSecCyber } from './incidents.js';
+import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_FEEDS, normalizeHhsBreaches, normalizeSecCyber, normalizeAgBreaches } from './incidents.js';
 import { n8nWebhookBase } from './n8n.js';
 
 const USER_AGENT = 'Anansi/1.0 (personal threat-intel dashboard)';
@@ -106,6 +106,15 @@ export const FEEDS = Object.freeze({
     keyEnv: null,
     request: (e) => ({ url: `${n8nWebhookBase(e)}/sec-cyber` }),
     normalize: (p) => normalizeSecCyber(p),
+  },
+  // State Attorney General breach-notification notices, aggregated across many
+  // state portals by one config-driven n8n workflow. State-level. DEGRADED
+  // until the workflow is imported + active and its source registry populated.
+  'ag-breaches': {
+    ttl: 360 * MIN,
+    keyEnv: null,
+    request: (e) => ({ url: `${n8nWebhookBase(e)}/ag-breaches` }),
+    normalize: (p) => normalizeAgBreaches(p),
   },
   feodo: {
     ttl: 30 * MIN,
