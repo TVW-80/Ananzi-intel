@@ -24,7 +24,7 @@ import {
   normalizeShodanFacets,
 } from './threat-feeds.js';
 import { loadSundownFeed } from './sundown.js';
-import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltCyberDocUrl, gdeltNewsDocUrl, normalizeGdeltDocIncidents } from './incidents.js';
+import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_URL } from './incidents.js';
 
 const USER_AGENT = 'Anansi/1.0 (personal threat-intel dashboard)';
 const TIMEOUT_MS = 30_000;
@@ -80,7 +80,10 @@ export const FEEDS = Object.freeze({
     keyEnv: null,
     request: () => ({ url: gdeltCyberUrl(), headers: {} }),
     normalize: (p) => normalizeGdeltCyber(p),
-    fallback: () => ({ url: gdeltCyberDocUrl(), normalize: (p) => normalizeGdeltDocIncidents(p, { idPrefix: 'incidents-cyber' }) }),
+    // Fallback is on a DIFFERENT host (cyber-news RSS) so it survives a GDELT
+    // host timeout — unlike the DOC API, which shares GEO's host. State-level,
+    // approximate. GDELT's city-precise points return automatically when it's up.
+    fallback: (e) => ({ url: env('INCIDENTS_CYBER_RSS', e) || RSS_CYBER_URL, raw: true, normalize: (p) => normalizeRssCyber(p) }),
   },
   feodo: {
     ttl: 30 * MIN,
@@ -249,10 +252,14 @@ export function createThreatIntelMiddleware({
     const text = await res.text();
     if (text.length > MAX_BYTES) throw new Error(`${name}: response too large`);
     let payload;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      throw new Error(`${name}: non-JSON response from ${req.redact ? label : new URL(req.url).host}`);
+    if (req.raw) {
+      payload = text; // non-JSON source (e.g. RSS/XML); the normalizer parses it
+    } else {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        throw new Error(`${name}: non-JSON response from ${req.redact ? label : new URL(req.url).host}`);
+      }
     }
     // Optional second source, merged inside normalize. Best-effort: if it fails
     // or is slow, the primary feed still renders (extra stays null).

@@ -14,6 +14,9 @@ import {
   gdeltCyberDocUrl,
   gdeltNewsDocUrl,
   normalizeGdeltDocIncidents,
+  parseRssCyberItems,
+  normalizeRssCyber,
+  RSS_CYBER_URL,
   NORFOLK,
 } from './incidents.js';
 import { createThreatIntelMiddleware, FEEDS } from './threat-intel.js';
@@ -213,7 +216,37 @@ test('normalizeGdeltDocIncidents places articles by state, else US centroid, alw
   assert.ok(Math.abs(other.lat - 39.83) < 0.1 && Math.abs(other.lon + 98.58) < 0.1);
 });
 
-test('incidents-cyber falls back to the DOC API when GEO 2.0 404s', async () => {
+test('parseRssCyberItems reads title/link/time and decodes entities + CDATA', () => {
+  const xml = `<rss><channel>
+    <item><title><![CDATA[North Carolina county hit by ransomware]]></title>
+      <link>https://therecord.media/nc</link><pubDate>Wed, 10 Dec 2026 12:00:00 GMT</pubDate>
+      <description>Buncombe &amp; county systems offline</description></item>
+    <item><title>Untitled &lt;draft&gt;</title><link>http://insecure/x</link></item>
+  </channel></rss>`;
+  const items = parseRssCyberItems(xml);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].title, 'North Carolina county hit by ransomware');
+  assert.equal(items[0].link, 'https://therecord.media/nc');
+  assert.match(items[0].desc, /Buncombe & county/);
+  assert.equal(items[0].time, '2026-12-10T12:00:00.000Z');
+  assert.equal(items[1].link, ''); // non-https link dropped
+});
+
+test('normalizeRssCyber keeps US-state items, places them by state, drops the rest', () => {
+  const xml = `<rss><channel>
+    <item><title>North Carolina county hit by ransomware</title><link>https://ex.com/nc</link></item>
+    <item><title>London council breached in cyberattack</title><link>https://ex.com/uk</link></item>
+    <item><title>North Carolina county hit by ransomware</title><link>https://ex.com/nc</link></item>
+  </channel></rss>`;
+  const r = normalizeRssCyber(xml);
+  assert.equal(r.total, 1); // UK dropped (no US state), NC dupe dropped
+  assert.match(r.points[0].place, /North Carolina/);
+  assert.equal(r.points[0].approximate, true);
+  assert.equal(r.points[0].kind, 'reported-rss');
+  assert.ok(r.points[0].id.startsWith('incidents-cyber:rss:'));
+});
+
+test('incidents-cyber falls back to the cyber-news RSS feed (different host) when GEO 404s', async () => {
   const seen = [];
   const mw = createThreatIntelMiddleware({
     envSource: {},
@@ -222,22 +255,20 @@ test('incidents-cyber falls back to the DOC API when GEO 2.0 404s', async () => 
       const u = String(url);
       seen.push(u);
       if (u.includes('/geo/geo')) return { ok: false, status: 404, text: async () => 'Not Found' };
-      if (u.includes('/doc/doc')) return {
+      if (u === RSS_CYBER_URL) return {
         ok: true, status: 200,
-        text: async () => JSON.stringify({ articles: [
-          { title: 'Texas city hit by cyberattack', url: 'https://ex.com/tx', seendate: '20261210T120000Z' },
-        ] }),
+        text: async () => `<rss><channel><item><title>Texas city hit by cyberattack</title><link>https://ex.com/tx</link></item></channel></rss>`,
       };
       throw new Error(`unexpected url ${u}`);
     },
   });
   const body = await mw.get('incidents-cyber', 'world');
-  assert.equal(body.status, 'ok'); // served from the fallback, not DEGRADED
+  assert.equal(body.status, 'ok'); // served from the RSS fallback, not DEGRADED
   assert.equal(body.points.length, 1);
   assert.equal(body.points[0].approximate, true);
   assert.match(body.points[0].place, /Texas/);
   assert.ok(seen.some((u) => u.includes('/geo/geo')), 'GEO was tried first');
-  assert.ok(seen.some((u) => u.includes('/doc/doc')), 'DOC fallback was used');
+  assert.ok(seen.includes(RSS_CYBER_URL), 'RSS fallback (different host) was used');
 });
 
 test('incident feeds are keyless, focus-aware, and served through the middleware', async () => {

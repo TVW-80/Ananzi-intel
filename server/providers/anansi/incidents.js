@@ -371,3 +371,78 @@ export function normalizeGdeltDocIncidents(payload, { idPrefix = 'incidents-doc'
   }
   return { points, total: points.length };
 }
+
+// ── Fallback source #2: a cyber-news RSS feed on a DIFFERENT host ────────────
+// GDELT's DOC fallback shares GEO's host (api.gdeltproject.org), so a host-level
+// connect timeout kills both. This RSS feed is on an unrelated, reliable host, so
+// it keeps working exactly when GDELT is unreachable. Default: The Record, which
+// covers US municipal / school / hospital / utility incidents (the cases that
+// prompted this). Override with INCIDENTS_CYBER_RSS if you prefer another outlet.
+export const RSS_CYBER_URL = 'https://therecord.media/feed/';
+
+function decodeEntities(s) {
+  return String(s || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Minimal RSS 2.0 / Atom reader → [{ title, link, desc, time }]. Tolerant by design. */
+export function parseRssCyberItems(xml) {
+  const items = String(xml || '').match(/<(item|entry)\b[\s\S]*?<\/\1>/gi) || [];
+  const out = [];
+  for (const item of items) {
+    const tag = (n) => item.match(new RegExp(`<${n}\\b[^>]*>([\\s\\S]*?)</${n}>`, 'i'))?.[1] ?? '';
+    const title = decodeEntities(tag('title'));
+    if (!title) continue;
+    const href = item.match(/<link\b[^>]*href="([^"]+)"/i)?.[1];
+    const link = decodeEntities(href || tag('link'));
+    const date = Date.parse(decodeEntities(tag('pubDate') || tag('updated') || tag('published')));
+    out.push({
+      title,
+      link: /^https:\/\//.test(link) ? link : '',
+      desc: decodeEntities(tag('description') || tag('summary')),
+      time: Number.isFinite(date) ? new Date(date).toISOString() : null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Normalize a cyber-news RSS feed into the shared point shape. Keeps only items
+ * naming a US state (honest: that's the location, from the story itself), places
+ * them at the state centroid, marks them approximate, and cites the headline.
+ */
+export function normalizeRssCyber(xml) {
+  const seen = new Set();
+  const points = [];
+  for (const it of parseRssCyberItems(xml)) {
+    const key = it.link || it.title;
+    if (seen.has(key)) continue;
+    const code = detectUsState(`${it.title} ${it.desc}`);
+    if (!code) continue; // no US state named → can't place it honestly; skip
+    seen.add(key);
+    const center = usStateCentroid(code);
+    points.push({
+      id: `incidents-cyber:rss:${points.length}`,
+      lat: center.lat,
+      lon: center.lon,
+      title: it.title,
+      detail: `${center.name} · reported (approx.)`,
+      count: 1,
+      severity: 0.5,
+      country: 'US',
+      place: center.name,
+      time: it.time,
+      approximate: true, // RSS gives no coordinates — state-level placement only
+      items: [{ text: it.title, url: it.link || undefined }],
+      kind: 'reported-rss',
+    });
+    if (points.length >= 60) break;
+  }
+  return { points, total: points.length };
+}
