@@ -16,7 +16,8 @@ import {
   normalizeGdeltDocIncidents,
   parseRssCyberItems,
   normalizeRssCyber,
-  RSS_CYBER_URL,
+  RSS_CYBER_FEEDS,
+  normalizeHhsBreaches,
   NORFOLK,
 } from './incidents.js';
 import { createThreatIntelMiddleware, FEEDS } from './threat-intel.js';
@@ -246,6 +247,24 @@ test('normalizeRssCyber keeps US-state items, places them by state, drops the re
   assert.ok(r.points[0].id.startsWith('incidents-cyber:rss:'));
 });
 
+test('normalizeHhsBreaches groups confirmed breaches by state, sums affected, drops stateless', () => {
+  const r = normalizeHhsBreaches({ items: [
+    { entity: 'Asheville Clinic', state: 'NC', individuals: 1200, breachType: 'Hacking/IT Incident', submitted: '2026-12-01' },
+    { entity: 'Durham Health', state: 'North Carolina', individuals: 800, type: 'Hacking', date: '2026-12-05' },
+    { entity: 'Reno Hospital', state: 'NV', individuals: 500 },
+    { entity: 'No State Co' }, // no US state → dropped
+  ]});
+  assert.equal(r.total, 2); // NC (2 merged) + NV
+  const byPlace = Object.fromEntries(r.points.map((p) => [p.place, p]));
+  assert.equal(byPlace['North Carolina'].id, 'hhs-breaches:NC');
+  assert.equal(byPlace['North Carolina'].count, 2); // code + full name both land on NC
+  assert.match(byPlace['North Carolina'].detail, /2,000 affected/);
+  assert.equal(byPlace['North Carolina'].approximate, true);
+  assert.equal(byPlace['North Carolina'].time, '2026-12-05T00:00:00.000Z'); // latest filing
+  assert.ok(byPlace.Nevada);
+  assert.equal(normalizeHhsBreaches(null).total, 0); // degrades with no data
+});
+
 test('incidents-cyber falls back to the cyber-news RSS feed (different host) when GEO 404s', async () => {
   const seen = [];
   const mw = createThreatIntelMiddleware({
@@ -255,7 +274,7 @@ test('incidents-cyber falls back to the cyber-news RSS feed (different host) whe
       const u = String(url);
       seen.push(u);
       if (u.includes('/geo/geo')) return { ok: false, status: 404, text: async () => 'Not Found' };
-      if (u === RSS_CYBER_URL) return {
+      if (RSS_CYBER_FEEDS.includes(u)) return {
         ok: true, status: 200,
         text: async () => `<rss><channel><item><title>Texas city hit by cyberattack</title><link>https://ex.com/tx</link></item></channel></rss>`,
       };
@@ -264,11 +283,11 @@ test('incidents-cyber falls back to the cyber-news RSS feed (different host) whe
   });
   const body = await mw.get('incidents-cyber', 'world');
   assert.equal(body.status, 'ok'); // served from the RSS fallback, not DEGRADED
-  assert.equal(body.points.length, 1);
+  assert.equal(body.points.length, 1); // same story across feeds → deduped to one
   assert.equal(body.points[0].approximate, true);
   assert.match(body.points[0].place, /Texas/);
   assert.ok(seen.some((u) => u.includes('/geo/geo')), 'GEO was tried first');
-  assert.ok(seen.includes(RSS_CYBER_URL), 'RSS fallback (different host) was used');
+  assert.ok(RSS_CYBER_FEEDS.every((u) => seen.includes(u)), 'every RSS source (different hosts) was fetched');
 });
 
 test('incident feeds are keyless, focus-aware, and served through the middleware', async () => {

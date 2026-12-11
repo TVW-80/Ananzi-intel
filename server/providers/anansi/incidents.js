@@ -357,7 +357,12 @@ export function normalizeGdeltDocIncidents(payload, { idPrefix = 'incidents-doc'
 // it keeps working exactly when GDELT is unreachable. Default: The Record, which
 // covers US municipal / school / hospital / utility incidents (the cases that
 // prompted this). Override with INCIDENTS_CYBER_RSS if you prefer another outlet.
-export const RSS_CYBER_URL = 'https://therecord.media/feed/';
+export const RSS_CYBER_FEEDS = Object.freeze([
+  'https://therecord.media/feed/',
+  'https://www.bleepingcomputer.com/feed/',
+  'https://www.databreaches.net/feed/',
+]);
+export const RSS_CYBER_URL = RSS_CYBER_FEEDS[0]; // back-compat (single-feed callers/tests)
 
 function decodeEntities(s) {
   return String(s || '')
@@ -389,6 +394,56 @@ export function parseRssCyberItems(xml) {
     });
   }
   return out;
+}
+
+/**
+ * Normalize HHS OCR healthcare-breach records (served by the n8n `hhs-breaches`
+ * webhook — n8n does the scraping/CSV parsing; F.A.N.G.S just plots clean JSON).
+ * Accepts `{ items: [...] }` or a bare array; each record carries at least a US
+ * `state` (code or name). One dot per state: breach count + affected total +
+ * the entities, at the state centroid. Approximate (HHS gives the covered
+ * entity's state, not an address) and honest — these are confirmed filings.
+ */
+export function normalizeHhsBreaches(payload) {
+  const items = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : [];
+  const byState = new Map();
+  for (const it of items) {
+    const c = usStateCentroid(str(it?.state));
+    if (!c) continue; // need a US state to place it
+    if (!byState.has(c.code)) byState.set(c.code, []);
+    byState.get(c.code).push(it);
+  }
+  const points = [];
+  for (const [, recs] of byState) {
+    const c = usStateCentroid(recs[0].state);
+    const affected = recs.reduce((n, r) => n + (Number(r.individuals) || 0), 0);
+    let latest = null;
+    for (const r of recs) {
+      const t = Date.parse(str(r.submitted || r.date || ''));
+      if (Number.isFinite(t)) {
+        const iso = new Date(t).toISOString();
+        if (!latest || iso > latest) latest = iso;
+      }
+    }
+    points.push({
+      id: `hhs-breaches:${c.code}`,
+      lat: c.lat,
+      lon: c.lon,
+      country: 'US',
+      place: c.name,
+      title: `${recs.length} breach${recs.length > 1 ? 'es' : ''}`,
+      detail: affected ? `${c.name} · ${affected.toLocaleString('en-US')} affected` : c.name,
+      count: recs.length,
+      severity: 0.6,
+      time: latest,
+      approximate: true, // HHS gives the covered entity's state, not an address
+      items: recs.slice(0, 12).map((r) => ({
+        text: `${str(r.entity) || str(r.name) || 'Unknown entity'}${r.individuals ? ` — ${Number(r.individuals).toLocaleString('en-US')}` : ''}${r.breachType || r.type ? ` · ${str(r.breachType || r.type)}` : ''}`,
+      })),
+      kind: 'hhs-breach',
+    });
+  }
+  return { points, total: points.length };
 }
 
 /**

@@ -26,6 +26,7 @@ export const THREAT_LAYERS = Object.freeze([
   { id: 'cyber-reported-attackers', name: 'Reported Attackers', icon: '⚑', feeds: ['abuseipdb'], keyId: 'abuseipdb', color: '#ff8a1f', source: 'AbuseIPDB', updateInterval: 60 * 60_000 },
   { id: 'cyber-ransomware', name: 'Ransomware Victims', icon: '☠', feeds: ['ransomware'], color: '#e0457b', source: 'ransomware.live + ThreatCluster', updateInterval: 30 * 60_000 },
   { id: 'cyber-us-incidents', name: 'US Cyber Incidents', icon: '❖', feeds: ['incidents-cyber'], color: '#b45cff', timeline: true, source: 'GDELT GEO · reported US cyber news', updateInterval: 15 * 60_000 },
+  { id: 'cyber-us-breaches', name: 'US Health Breaches', icon: '✚', feeds: ['hhs-breaches'], color: '#2dd4bf', timeline: true, source: 'HHS OCR breach portal (via n8n)', updateInterval: 6 * 60 * 60_000 },
   { id: 'cyber-internet-outages', name: 'Internet Outages', icon: '⚡', feeds: ['ioda', 'ioda-us'], color: '#f4cf5e', source: 'IODA · Georgia Tech', updateInterval: 10 * 60_000 },
   { id: 'cyber-outage-reports', name: 'Outage Reports', icon: '⚠', feeds: ['cloudflare'], keyId: 'cloudflare-radar', color: '#e8d9a8', source: 'Cloudflare Radar', updateInterval: 30 * 60_000 },
   // Shodan layers follow the WORLD / 757 focus server-side (world = per-country counts, 757 = around Norfolk).

@@ -24,7 +24,8 @@ import {
   normalizeShodanFacets,
 } from './threat-feeds.js';
 import { loadSundownFeed } from './sundown.js';
-import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_URL } from './incidents.js';
+import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_FEEDS, normalizeHhsBreaches } from './incidents.js';
+import { n8nWebhookBase } from './n8n.js';
 
 const USER_AGENT = 'Anansi/1.0 (personal threat-intel dashboard)';
 const TIMEOUT_MS = 30_000;
@@ -83,7 +84,20 @@ export const FEEDS = Object.freeze({
     // Fallback is on a DIFFERENT host (cyber-news RSS) so it survives a GDELT
     // host timeout — unlike the DOC API, which shares GEO's host. State-level,
     // approximate. GDELT's city-precise points return automatically when it's up.
-    fallback: (e) => ({ url: env('INCIDENTS_CYBER_RSS', e) || RSS_CYBER_URL, raw: true, normalize: (p) => normalizeRssCyber(p) }),
+    fallback: (e) => {
+      const override = env('INCIDENTS_CYBER_RSS', e);
+      const urls = override ? override.split(',').map((s) => s.trim()).filter(Boolean) : RSS_CYBER_FEEDS;
+      return { urls, raw: true, normalize: (p) => normalizeRssCyber(p) };
+    },
+  },
+  // Confirmed US healthcare breaches (HHS OCR "wall of shame", 500+ individuals),
+  // scraped + parsed by an n8n workflow and served as clean JSON on the local
+  // n8n bridge. State-level. DEGRADED until the workflow is imported + active.
+  'hhs-breaches': {
+    ttl: 360 * MIN,
+    keyEnv: null,
+    request: (e) => ({ url: `${n8nWebhookBase(e)}/hhs-breaches` }),
+    normalize: (p) => normalizeHhsBreaches(p),
   },
   feodo: {
     ttl: 30 * MIN,
@@ -219,6 +233,23 @@ export function createThreatIntelMiddleware({
   }
 
   async function fetchAndNormalize(name, feed, req, normalize, now, focus) {
+    // Multi-source (e.g. several RSS feeds): fetch each best-effort, concatenate
+    // the bodies, and let the normalizer parse the lot. One dead feed never
+    // sinks the rest; only all-failed throws (→ the feed's own fallback/DEGRADED).
+    if (Array.isArray(req.urls)) {
+      const texts = [];
+      for (const u of req.urls) {
+        try {
+          const r = await fetchImpl(u, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...req.headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+          if (!r.ok) { try { await r.body?.cancel(); } catch { /* no-op */ } continue; }
+          const t = await r.text();
+          if (t.length <= MAX_BYTES) texts.push(t);
+        } catch { /* best-effort per source */ }
+      }
+      if (!texts.length) throw new Error(`${name}: all sources failed`);
+      const { points, total } = normalize(texts.join('\n'), focus, null);
+      return { feed: name, status: 'ok', keyEnv: feed.keyEnv, updatedAt: new Date(now).toISOString(), error: null, points, total };
+    }
     const label = req.redact ? `${name} upstream` : req.url;
     const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json', ...req.headers };
     let res;

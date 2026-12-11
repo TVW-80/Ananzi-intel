@@ -1,0 +1,109 @@
+{
+  "name": "FANGS - HHS Healthcare Breaches",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "hhs-breaches",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Webhook (GET /hhs-breaches)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "hhs-breaches"
+    },
+    {
+      "parameters": {
+        "url": "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "id": "node-http",
+      "name": "Fetch HHS CSV (ADJUST)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse the HHS OCR breach CSV into the FANGS contract: { items: [...] }.\n// Each item needs at least `state` (2-letter code or full name); FANGS groups\n// by state. Adjust the column names below if HHS changes its export headers.\nconst text = $input.first().json.data || $input.first().json.body || '';\n\nfunction parseCsv(s) {\n  const rows = []; let i = 0, f = '', row = [], q = false;\n  while (i < s.length) {\n    const c = s[i];\n    if (q) {\n      if (c === '\"') { if (s[i + 1] === '\"') { f += '\"'; i++; } else q = false; }\n      else f += c;\n    } else {\n      if (c === '\"') q = true;\n      else if (c === ',') { row.push(f); f = ''; }\n      else if (c === '\\n' || c === '\\r') {\n        if (c === '\\r' && s[i + 1] === '\\n') i++;\n        row.push(f); f = '';\n        if (row.length > 1 || row[0] !== '') rows.push(row);\n        row = [];\n      } else f += c;\n    }\n    i++;\n  }\n  if (f !== '' || row.length) { row.push(f); rows.push(row); }\n  return rows;\n}\n\nconst rows = parseCsv(text);\nconst header = (rows.shift() || []).map((h) => h.trim().toLowerCase());\nconst col = (name) => header.indexOf(name.toLowerCase());\nconst iEntity = col('Name of Covered Entity');\nconst iState = col('State');\nconst iType = col('Covered Entity Type');\nconst iInd = col('Individuals Affected');\nconst iDate = col('Breach Submission Date');\nconst iBreach = col('Type of Breach');\n\nconst items = rows\n  .filter((r) => r[iEntity])\n  .map((r) => ({\n    entity: r[iEntity],\n    state: r[iState],\n    type: r[iType],\n    individuals: Number(String(r[iInd] || '').replace(/[^0-9]/g, '')) || null,\n    submitted: r[iDate],\n    breachType: r[iBreach],\n  }));\n\nreturn [{ json: { items } }];\n"
+      },
+      "id": "node-code",
+      "name": "Parse CSV -> items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"items\": $json.items } }}",
+        "options": {}
+      },
+      "id": "node-respond",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1080,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (GET /hhs-breaches)": {
+      "main": [
+        [
+          {
+            "node": "Fetch HHS CSV (ADJUST)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch HHS CSV (ADJUST)": {
+      "main": [
+        [
+          {
+            "node": "Parse CSV -> items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse CSV -> items": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
