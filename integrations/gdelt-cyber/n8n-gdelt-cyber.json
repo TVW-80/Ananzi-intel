@@ -1,0 +1,78 @@
+{
+  "name": "FANGS — GDELT cyber (resilient cache)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "gdelt-cyber",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-gdelt",
+      "name": "Webhook (GET /gdelt-cyber)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "gdelt-cyber"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Resilient GDELT cyber proxy for F.A.N.G.S \"incidents-cyber\" primary.\n// Fetches the SAME GDELT GEO query F.A.N.G.S uses, with retries, and caches the\n// last good GeoJSON in workflow static data. Returns the RAW GDELT payload so\n// F.A.N.G.S's normalizeGdeltCyber consumes it unchanged (city-precise points).\n//\n// Behavior:\n//   fresh GDELT ok      -> cache it, return it (200)\n//   GDELT down, cache ok -> return last good within MAX_CACHE_AGE (200)\n//   GDELT down, no cache -> throw -> n8n returns 500 -> F.A.N.G.S falls back to\n//                           its RSS cyber feed, exactly as it does today.\n// Enable in F.A.N.G.S with env GDELT_CYBER_N8N=1 (points incidents-cyber here).\n\nconst QUERY = '(cyberattack OR ransomware OR \"data breach\" OR hacked) sourcecountry:US';\nconst GDELT_URL = 'https://api.gdeltproject.org/api/v2/geo/geo?query=' +\n  encodeURIComponent(QUERY) + '&format=GeoJSON&timespan=72h';\nconst MAX_TRIES = 3;\nconst MAX_CACHE_AGE_MS = 6 * 60 * 60 * 1000; // serve stale cache up to 6h\n\nconst store = this.getWorkflowStaticData('global');\nlet fresh = null;\nfor (let i = 0; i < MAX_TRIES; i++) {\n  try {\n    const body = await this.helpers.httpRequest({ method: 'GET', url: GDELT_URL, json: true, timeout: 20000 });\n    const payload = typeof body === 'string' ? JSON.parse(body) : body;\n    if (payload && Array.isArray(payload.features)) { fresh = payload; break; }\n  } catch (e) {\n    // transient GDELT failure -> retry\n  }\n}\n\nif (fresh) {\n  store.gdeltCyber = { at: Date.now(), payload: fresh };\n  return [{ json: fresh }];\n}\n\nconst cached = store.gdeltCyber;\nif (cached && cached.payload && (Date.now() - cached.at) < MAX_CACHE_AGE_MS) {\n  return [{ json: cached.payload }];\n}\n\n// Nothing fresh and no usable cache -> surface an error so F.A.N.G.S falls back to RSS.\nthrow new Error('GDELT GEO unavailable and no fresh cache');\n"
+      },
+      "id": "code-gdelt",
+      "name": "Fetch + cache GDELT",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "respond-gdelt",
+      "name": "Respond GeoJSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (GET /gdelt-cyber)": {
+      "main": [
+        [
+          {
+            "node": "Fetch + cache GDELT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch + cache GDELT": {
+      "main": [
+        [
+          {
+            "node": "Respond GeoJSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

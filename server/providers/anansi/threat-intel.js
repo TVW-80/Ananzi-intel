@@ -79,7 +79,11 @@ export const FEEDS = Object.freeze({
   'incidents-cyber': {
     ttl: 15 * MIN,
     keyEnv: null,
-    request: () => ({ url: gdeltCyberUrl(), headers: {} }),
+    // GDELT GEO is a single fragile fetch that 404s/times-out often (hence the
+    // DEGRADED flapping). Set GDELT_CYBER_N8N=1 to route it through a local n8n
+    // workflow that retries and serves the last good pull; n8n returns the raw
+    // GDELT GeoJSON unchanged, so normalize + fallback are identical either way.
+    request: (e) => ({ url: env('GDELT_CYBER_N8N', e) ? `${n8nWebhookBase(e)}/gdelt-cyber` : gdeltCyberUrl(), headers: {} }),
     normalize: (p) => normalizeGdeltCyber(p),
     // Fallback is on a DIFFERENT host (cyber-news RSS) so it survives a GDELT
     // host timeout — unlike the DOC API, which shares GEO's host. State-level,

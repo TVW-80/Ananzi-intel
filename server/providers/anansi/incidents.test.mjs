@@ -349,6 +349,16 @@ test('incidents-cyber falls back to the cyber-news RSS feed (different host) whe
   assert.ok(RSS_CYBER_FEEDS.every((u) => seen.includes(u)), 'every RSS source (different hosts) was fetched');
 });
 
+test('incidents-cyber request() default hits GDELT direct; GDELT_CYBER_N8N routes via n8n', () => {
+  const feed = FEEDS['incidents-cyber'];
+  // default: no env -> GDELT GEO host directly (unchanged behavior)
+  assert.match(feed.request({}, 1000, 'world').url, /gdeltproject\.org|\/geo\/geo/);
+  // opt-in: env flag -> local n8n webhook, which proxies+caches GDELT
+  const viaN8n = feed.request({ GDELT_CYBER_N8N: '1' }, 1000, 'world').url;
+  assert.match(viaN8n, /\/gdelt-cyber$/);
+  assert.match(viaN8n, /webhook/);
+});
+
 test('incident feeds are keyless, focus-aware, and served through the middleware', async () => {
   for (const name of ['incidents-alerts', 'incidents-news']) {
     assert.equal(FEEDS[name].keyEnv, null);
