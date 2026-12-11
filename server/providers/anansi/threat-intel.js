@@ -24,7 +24,7 @@ import {
   normalizeShodanFacets,
 } from './threat-feeds.js';
 import { loadSundownFeed } from './sundown.js';
-import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_FEEDS, normalizeHhsBreaches } from './incidents.js';
+import { normalizeNwsAlerts, normalizeGdeltEvents, nwsAlertsUrl, gdeltGeoUrl, gdeltCyberUrl, normalizeGdeltCyber, gdeltNewsDocUrl, normalizeGdeltDocIncidents, normalizeRssCyber, RSS_CYBER_FEEDS, normalizeHhsBreaches, normalizeSecCyber } from './incidents.js';
 import { n8nWebhookBase } from './n8n.js';
 
 const USER_AGENT = 'Anansi/1.0 (personal threat-intel dashboard)';
@@ -98,6 +98,14 @@ export const FEEDS = Object.freeze({
     keyEnv: null,
     request: (e) => ({ url: `${n8nWebhookBase(e)}/hhs-breaches` }),
     normalize: (p) => normalizeHhsBreaches(p),
+  },
+  // SEC 8-K Item 1.05 cyber-incident disclosures (public companies), resolved to
+  // the filer's state by an n8n workflow (EDGAR). DEGRADED until it's imported.
+  'sec-cyber': {
+    ttl: 180 * MIN,
+    keyEnv: null,
+    request: (e) => ({ url: `${n8nWebhookBase(e)}/sec-cyber` }),
+    normalize: (p) => normalizeSecCyber(p),
   },
   feodo: {
     ttl: 30 * MIN,
@@ -237,14 +245,15 @@ export function createThreatIntelMiddleware({
     // the bodies, and let the normalizer parse the lot. One dead feed never
     // sinks the rest; only all-failed throws (→ the feed's own fallback/DEGRADED).
     if (Array.isArray(req.urls)) {
+      const results = await Promise.allSettled(req.urls.map((u) =>
+        fetchImpl(u, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...req.headers }, signal: AbortSignal.timeout(TIMEOUT_MS) }),
+      ));
       const texts = [];
-      for (const u of req.urls) {
-        try {
-          const r = await fetchImpl(u, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...req.headers }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-          if (!r.ok) { try { await r.body?.cancel(); } catch { /* no-op */ } continue; }
-          const t = await r.text();
-          if (t.length <= MAX_BYTES) texts.push(t);
-        } catch { /* best-effort per source */ }
+      for (const r of results) {
+        if (r.status !== 'fulfilled') continue;
+        const res2 = r.value;
+        if (!res2.ok) { try { await res2.body?.cancel(); } catch { /* no-op */ } continue; }
+        try { const t = await res2.text(); if (t.length <= MAX_BYTES) texts.push(t); } catch { /* skip */ }
       }
       if (!texts.length) throw new Error(`${name}: all sources failed`);
       const { points, total } = normalize(texts.join('\n'), focus, null);

@@ -18,6 +18,7 @@ import {
   normalizeRssCyber,
   RSS_CYBER_FEEDS,
   normalizeHhsBreaches,
+  normalizeSecCyber,
   NORFOLK,
 } from './incidents.js';
 import { createThreatIntelMiddleware, FEEDS } from './threat-intel.js';
@@ -263,6 +264,23 @@ test('normalizeHhsBreaches groups confirmed breaches by state, sums affected, dr
   assert.equal(byPlace['North Carolina'].time, '2026-12-05T00:00:00.000Z'); // latest filing
   assert.ok(byPlace.Nevada);
   assert.equal(normalizeHhsBreaches(null).total, 0); // degrades with no data
+});
+
+test('normalizeSecCyber groups 8-K cyber disclosures by filer state', () => {
+  const r = normalizeSecCyber({ items: [
+    { entity: 'Acme Corp', state: 'CA', date: '2026-12-02', url: 'https://sec.gov/a' },
+    { entity: 'Beta Inc', state: 'California', date: '2026-12-05' },
+    { entity: 'Gamma LLC', state: 'TX', date: '2026-12-01' },
+    { entity: 'No State Co' }, // dropped
+  ]});
+  assert.equal(r.total, 2); // CA (2 merged) + TX
+  const byPlace = Object.fromEntries(r.points.map((p) => [p.place, p]));
+  assert.equal(byPlace.California.id, 'sec-cyber:CA');
+  assert.equal(byPlace.California.count, 2);
+  assert.equal(byPlace.California.approximate, true);
+  assert.equal(byPlace.California.time, '2026-12-05T00:00:00.000Z');
+  assert.equal(byPlace.California.items[0].url, 'https://sec.gov/a');
+  assert.ok(byPlace.Texas);
 });
 
 test('incidents-cyber falls back to the cyber-news RSS feed (different host) when GEO 404s', async () => {

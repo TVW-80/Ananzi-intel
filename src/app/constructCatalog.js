@@ -58,6 +58,7 @@ export const LOCAL_ONLY_LAYER_METADATA = Object.freeze([
   Object.freeze({ id: 'cyber-ransomware', disposition: 'local-only' }),
   Object.freeze({ id: 'cyber-us-incidents', disposition: 'local-only' }),
   Object.freeze({ id: 'cyber-us-breaches', disposition: 'local-only' }),
+  Object.freeze({ id: 'cyber-us-sec', disposition: 'local-only' }),
   Object.freeze({ id: 'cyber-internet-outages', disposition: 'local-only' }),
   Object.freeze({ id: 'cyber-outage-reports', disposition: 'local-only' }),
   Object.freeze({ id: 'cyber-ics-exposure', disposition: 'local-only' }),

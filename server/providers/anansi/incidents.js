@@ -361,6 +361,9 @@ export const RSS_CYBER_FEEDS = Object.freeze([
   'https://therecord.media/feed/',
   'https://www.bleepingcomputer.com/feed/',
   'https://www.databreaches.net/feed/',
+  'https://statescoop.com/feed/', // US state & local government tech/cyber
+  'https://edscoop.com/feed/', // US K-12 + higher-ed cyber
+  'https://krebsonsecurity.com/feed/',
 ]);
 export const RSS_CYBER_URL = RSS_CYBER_FEEDS[0]; // back-compat (single-feed callers/tests)
 
@@ -441,6 +444,52 @@ export function normalizeHhsBreaches(payload) {
         text: `${str(r.entity) || str(r.name) || 'Unknown entity'}${r.individuals ? ` — ${Number(r.individuals).toLocaleString('en-US')}` : ''}${r.breachType || r.type ? ` · ${str(r.breachType || r.type)}` : ''}`,
       })),
       kind: 'hhs-breach',
+    });
+  }
+  return { points, total: points.length };
+}
+
+/**
+ * Normalize SEC 8-K cyber-incident disclosures (Item 1.05), served by the n8n
+ * `sec-cyber` webhook. These are public companies disclosing a MATERIAL cyber
+ * incident — authoritative and distinct from news leads. n8n resolves each
+ * filer's state (from EDGAR); F.A.N.G.S groups by state. Approximate (filer's
+ * business state, not an incident address).
+ */
+export function normalizeSecCyber(payload) {
+  const items = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : [];
+  const byState = new Map();
+  for (const it of items) {
+    const c = usStateCentroid(str(it?.state));
+    if (!c) continue;
+    if (!byState.has(c.code)) byState.set(c.code, []);
+    byState.get(c.code).push(it);
+  }
+  const points = [];
+  for (const [, recs] of byState) {
+    const c = usStateCentroid(recs[0].state);
+    let latest = null;
+    for (const r of recs) {
+      const t = Date.parse(str(r.date || r.filed || ''));
+      if (Number.isFinite(t)) {
+        const iso = new Date(t).toISOString();
+        if (!latest || iso > latest) latest = iso;
+      }
+    }
+    points.push({
+      id: `sec-cyber:${c.code}`,
+      lat: c.lat,
+      lon: c.lon,
+      country: 'US',
+      place: c.name,
+      title: `${recs.length} disclosure${recs.length > 1 ? 's' : ''}`,
+      detail: `${c.name} · SEC 8-K Item 1.05`,
+      count: recs.length,
+      severity: 0.6,
+      time: latest,
+      approximate: true, // filer's business state, not an incident address
+      items: recs.slice(0, 12).map((r) => ({ text: str(r.entity) || 'Unknown filer', url: str(r.url) || undefined })),
+      kind: 'sec-cyber',
     });
   }
   return { points, total: points.length };

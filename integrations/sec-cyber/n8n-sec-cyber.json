@@ -1,0 +1,78 @@
+{
+  "name": "FANGS - SEC 8-K Cyber Disclosures",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "sec-cyber",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Webhook (GET /sec-cyber)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "sec-cyber"
+    },
+    {
+      "parameters": {
+        "jsCode": "// SEC 8-K Item 1.05 (material cybersecurity incident) disclosures \u2192 FANGS\n// contract { items: [{ entity, state, date, url }] }. EDGAR has clean JSON APIs,\n// so this runs end-to-end. SET A REAL CONTACT in UA \u2014 SEC requires it and will\n// block a generic/empty User-Agent. n8n 1.x Code node, \"Run Once for All Items\".\nconst UA = 'FANGS-OSINT/1.0 (research; set-your-contact@example.com)';\n\nasync function getJson(url) {\n  return await this.helpers.httpRequest({\n    url, headers: { 'User-Agent': UA, Accept: 'application/json' }, json: true,\n  });\n}\n\n// 1) Full-text search: recent 8-K filings mentioning Item 1.05.\nconst fts = await getJson('https://efts.sec.gov/LATEST/search-index?q=%22Item%201.05%22&forms=8-K');\nconst hits = (fts && fts.hits && fts.hits.hits) || [];\n\nconst items = [];\nfor (const h of hits.slice(0, 60)) {\n  const s = h._source || {};\n  const name0 = (s.display_names || [])[0] || '';\n  const m = /(.+?)\\s*\\(CIK\\s*(\\d+)\\)/.exec(name0);\n  const entity = m ? m[1].trim() : (name0 || 'Unknown filer');\n  const cik = m ? m[2] : null;\n  const date = s.file_date || null;\n  let url = null, state = null;\n  if (cik) {\n    const padded = String(cik).padStart(10, '0');\n    const adsh = String(h._id || '').split(':')[0].replace(/-/g, '');\n    if (adsh) url = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${adsh}`;\n    // 2) Resolve the filer's business state from EDGAR submissions.\n    try {\n      const sub = await getJson(`https://data.sec.gov/submissions/CIK${padded}.json`);\n      state = (((sub || {}).addresses || {}).business || {}).stateOrCountry || null;\n    } catch (e) { /* leave state null \u2192 FANGS drops it */ }\n  }\n  items.push({ entity, state, date, url });\n}\nreturn [{ json: { items } }];\n"
+      },
+      "id": "node-code",
+      "name": "EDGAR -> items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"items\": $json.items } }}",
+        "options": {}
+      },
+      "id": "node-respond",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        840,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (GET /sec-cyber)": {
+      "main": [
+        [
+          {
+            "node": "EDGAR -> items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "EDGAR -> items": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
