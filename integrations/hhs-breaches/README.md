@@ -9,6 +9,36 @@ scrape it directly. Instead **n8n does the fetch + CSV parse** and exposes clean
 JSON on the local n8n bridge; F.A.N.G.S just plots it — reliable, and off the
 browser's network entirely.
 
+## Two versions in this folder
+
+- **`n8n-hhs-breaches.json`** — the simple, reliable one. Fetches a CSV you host
+  (e.g. a gist) and parses it. You refresh by re-exporting from HHS and updating
+  the host. Known-good.
+- **`n8n-hhs-breaches-auto.json`** — **live + gist fallback.** Tries the portal's
+  live CSV export first, and on any failure falls back to the same hosted CSV, so
+  the layer never goes dark. Same webhook path (`hhs-breaches`), so it's a
+  drop-in replacement. The live path is best-effort and needs validating (below);
+  until it works the gist fallback carries the layer.
+
+### Validating the live fetch (`-auto`)
+
+The live path scrapes the portal's JSF export, which can't be reached or tested
+from CI, so one value is a placeholder you must confirm on your n8n box:
+
+1. In the Code node, the live fetch GETs the portal, scrapes
+   `javax.faces.ViewState`, then POSTs the CSV-export command.
+2. **`EXPORT_BTN`** is a guess (`ewpTableForm:j_idt_EXPORT_CSV`). Open the portal,
+   inspect the CSV/export button, and replace it with the real component id
+   (both the form field name and its value are normally that id). The POST may
+   also need the portal's other form fields — copy them from the button's
+   enclosing `<form>` if the export returns HTML instead of CSV.
+3. The response shape is validated (`_source: "live"` vs `"gist"` in the JSON
+   tells you which path served). If `live` never appears, the gist is carrying
+   it — fix the button id or leave it; the layer stays up either way.
+
+The `GIST_CSV_URL` constant defaults to the gist already in use; change it if you
+move the file.
+
 ## The contract
 
 F.A.N.G.S fetches `GET /api/n8n/hhs-breaches`, which the Vite server forwards to

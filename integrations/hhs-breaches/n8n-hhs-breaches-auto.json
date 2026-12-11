@@ -1,0 +1,78 @@
+{
+  "name": "FANGS — HHS breaches (live + gist fallback)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "hhs-breaches",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-hhs",
+      "name": "Webhook (GET /hhs-breaches)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "hhs-breaches"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// HHS OCR breach report -> F.A.N.G.S, LIVE with gist fallback.\n// Tries the live portal CSV export first; on ANY failure falls back to your\n// hosted gist CSV. Either way it parses to the shared contract:\n//   { items: [ { entity, state, individuals?, submitted?, breachType? } ] }\n//\n// The live path scrapes a JSF form and is BEST-EFFORT / UNVERIFIED (the portal\n// can't be reached from CI). Validate it on this n8n box; until it works, the\n// gist fallback keeps the layer live. See README \"Validating the live fetch\".\n\nconst PORTAL = 'https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf';\n// Your hosted CSV (the gist you already created) — the reliable fallback.\nconst GIST_CSV_URL = 'https://gist.githubusercontent.com/TVW-80/ba406d9d6ab08c7091c92de3522e8173/raw/hhs-breach-report.csv';\nconst UA = 'FANGS-OSINT/1.0 (+https://github.com/TVW-80)';\n\nfunction parseCsv(s) {\n  const rows = []; let i = 0, f = '', row = [], q = false;\n  while (i < s.length) {\n    const c = s[i];\n    if (q) { if (c === '\"') { if (s[i + 1] === '\"') { f += '\"'; i++; } else q = false; } else f += c; }\n    else {\n      if (c === '\"') q = true;\n      else if (c === ',') { row.push(f); f = ''; }\n      else if (c === '\\n' || c === '\\r') { if (c === '\\r' && s[i + 1] === '\\n') i++; row.push(f); f = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }\n      else f += c;\n    }\n    i++;\n  }\n  if (f !== '' || row.length) { row.push(f); rows.push(row); }\n  return rows;\n}\nconst num = (v) => { const n = Number(String(v == null ? '' : v).replace(/[^0-9]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };\n\n// --- live JSF export (best-effort; ADJUST the export-button id below) ---\nasync function fetchLive() {\n  const page = await this.helpers.httpRequest({ method: 'GET', url: PORTAL, headers: { 'User-Agent': UA }, json: false, returnFullResponse: true, timeout: 25000 });\n  const html = String(page.body || '');\n  const setCookie = page.headers && (page.headers['set-cookie'] || page.headers['Set-Cookie']) || [];\n  const cookie = (Array.isArray(setCookie) ? setCookie : [setCookie]).map((c) => String(c).split(';')[0]).join('; ');\n  const vs = (html.match(/name=\"javax\\.faces\\.ViewState\"[^>]*value=\"([^\"]+)\"/) || html.match(/id=\"j_id1:javax\\.faces\\.ViewState[^\"]*\"[^>]*value=\"([^\"]+)\"/) || [])[1];\n  if (!vs) throw new Error('no ViewState on portal page');\n  const form = new URLSearchParams();\n  form.set('javax.faces.ViewState', vs);\n  // ADJUST: the CSV-export button's component name. Inspect the portal page and\n  // replace this with the real id (e.g. \"ewpTableForm:j_idt123\"). Both the form\n  // name and its value are usually the button id.\n  const EXPORT_BTN = 'ewpTableForm:j_idt_EXPORT_CSV';\n  form.set(EXPORT_BTN, EXPORT_BTN);\n  form.set('ewpTableForm', 'ewpTableForm');\n  const out = await this.helpers.httpRequest({ method: 'POST', url: PORTAL, body: form.toString(), headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', Cookie: cookie }, json: false, timeout: 30000 });\n  const csv = String(out);\n  if (/<html/i.test(csv) || csv.indexOf(',') < 0) throw new Error('export did not return CSV');\n  return csv;\n}\n\nlet csv = null, via = 'gist';\ntry { csv = await fetchLive.call(this); via = 'live'; }\ncatch (e) { csv = String(await this.helpers.httpRequest({ method: 'GET', url: GIST_CSV_URL, headers: { 'User-Agent': UA }, json: false, timeout: 20000 })); }\n\nconst table = parseCsv(csv);\nconst header = (table.shift() || []).map((h) => String(h).trim().toLowerCase());\nconst col = (name) => header.indexOf(String(name).toLowerCase());\n// HHS export mangles the entity-name header into a JSF id; column ORDER is\n// stable, so fall back to fixed positions (same fix as the gist workflow).\nconst g = (name, fb) => { const i = col(name); return i >= 0 ? i : fb; };\nconst iEntity = g('name of covered entity', 0), iState = g('state', 1), iType = g('covered entity type', 2), iInd = g('individuals affected', 3), iDate = g('breach submission date', 4), iBreach = g('type of breach', 5);\n\nconst items = [];\nfor (const r of table) {\n  const entity = String(r[iEntity] == null ? '' : r[iEntity]).trim();\n  if (!entity) continue;\n  items.push({ entity, state: r[iState], type: r[iType], individuals: num(r[iInd]), submitted: r[iDate], breachType: r[iBreach] });\n}\n\nreturn [{ json: { items, _source: via } }];\n"
+      },
+      "id": "code-hhs",
+      "name": "Fetch HHS (live, gist fallback) -> items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "respond-hhs",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (GET /hhs-breaches)": {
+      "main": [
+        [
+          {
+            "node": "Fetch HHS (live, gist fallback) -> items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch HHS (live, gist fallback) -> items": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
