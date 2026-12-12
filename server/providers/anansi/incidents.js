@@ -454,16 +454,50 @@ export function normalizeHhsBreaches(payload) {
 // Same contract as HHS but each notice may carry a `url` to the AG filing.
 // State-level/approximate: AG notices give the covered entity's state, not an
 // address. DEGRADED until the n8n workflow is imported + active.
+// A finite, in-range coordinate pair from an item, or null. Used to place a
+// record precisely only when an upstream step (the n8n geocoder) actually
+// resolved a real city/address — never guessed. Everything else stays
+// state-level/approximate.
+function itemLatLon(it) {
+  const lat = Number(it?.lat), lon = Number(it?.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  if (lat === 0 && lon === 0) return null; // null-island sentinel, not a place
+  return { lat, lon };
+}
+
 export function normalizeAgBreaches(payload) {
   const items = Array.isArray(payload) ? payload : Array.isArray(payload?.items) ? payload.items : [];
+  const points = [];
   const byState = new Map();
   for (const it of items) {
+    const geo = itemLatLon(it);
+    if (geo) {
+      // Precise placement: a real geocoded location (city/address), not a centroid.
+      const label = str(it.place) || str(it.city) || str(it.state) || 'US';
+      points.push({
+        id: `ag-breach:geo:${points.length}`,
+        lat: geo.lat,
+        lon: geo.lon,
+        country: 'US',
+        place: label,
+        title: str(it.entity) || str(it.name) || 'AG breach notice',
+        detail: `${label}${it.individuals ? ` · ${Number(it.individuals).toLocaleString('en-US')} affected` : ''}`,
+        count: 1,
+        severity: 0.55,
+        time: (() => { const t = Date.parse(str(it.submitted || it.date || it.reported || '')); return Number.isFinite(t) ? new Date(t).toISOString() : null; })(),
+        approximate: false,
+        precision: 'exact',
+        items: [{ text: `${str(it.entity) || str(it.name) || 'Unknown entity'}${it.breachType || it.type ? ` · ${str(it.breachType || it.type)}` : ''}`, url: str(it.url) || undefined }],
+        kind: 'ag-breach',
+      });
+      continue;
+    }
     const c = usStateCentroid(str(it?.state));
-    if (!c) continue; // need a US state to place it
+    if (!c) continue; // no coords and no US state → can't place it honestly
     if (!byState.has(c.code)) byState.set(c.code, []);
     byState.get(c.code).push(it);
   }
-  const points = [];
   for (const [, recs] of byState) {
     const c = usStateCentroid(recs[0].state);
     const affected = recs.reduce((n, r) => n + (Number(r.individuals) || 0), 0);
@@ -487,6 +521,7 @@ export function normalizeAgBreaches(payload) {
       severity: 0.55,
       time: latest,
       approximate: true, // AG notice gives the entity's state, not an address
+      precision: 'state',
       items: recs.slice(0, 12).map((r) => ({
         text: `${str(r.entity) || str(r.name) || 'Unknown entity'}${r.individuals ? ` — ${Number(r.individuals).toLocaleString('en-US')}` : ''}${r.breachType || r.type ? ` · ${str(r.breachType || r.type)}` : ''}`,
         url: str(r.url) || undefined,

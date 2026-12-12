@@ -304,7 +304,31 @@ test('normalizeAgBreaches groups AG notices by state, keeps notice url, drops st
   assert.equal(byPlace.California.time, '2026-11-25T00:00:00.000Z'); // latest of reported/submitted
   assert.equal(byPlace.California.items[0].url, 'https://oag.ca.gov/x'); // notice link carried through
   assert.ok(byPlace.Maine);
+  assert.equal(byPlace.California.precision, 'state'); // no coords → state centroid
   assert.equal(normalizeAgBreaches(null).total, 0); // degrades with no data
+});
+
+test('normalizeAgBreaches places geocoded items precisely, leaves the rest state-level', () => {
+  const r = normalizeAgBreaches({ items: [
+    { entity: 'Clinic A', state: 'NC', city: 'Asheville', lat: 35.5951, lon: -82.5515, individuals: 1200, submitted: '2026-12-01' },
+    { entity: 'Firm B', state: 'NC' }, // no coords → state-grouped
+    { entity: 'Firm C', state: 'NC' },
+    { entity: 'Bad Coords', state: 'TX', lat: 0, lon: 0 }, // null-island sentinel → state-grouped, not (0,0)
+    { entity: 'Out Of Range', state: 'TX', lat: 999, lon: 5 }, // invalid → state-grouped
+  ]});
+  const geo = r.points.find((p) => p.precision === 'exact');
+  assert.ok(geo, 'the geocoded item is placed precisely');
+  assert.equal(geo.approximate, false);
+  assert.equal(geo.lat, 35.5951);
+  assert.equal(geo.place, 'Asheville');
+  // NC had 2 un-geocoded records → one state-level point; TX's bad coords fell back to state too
+  const nc = r.points.find((p) => p.id === 'ag-breach:NC');
+  assert.equal(nc.count, 2);
+  assert.equal(nc.precision, 'state');
+  assert.equal(nc.approximate, true);
+  const tx = r.points.find((p) => p.id === 'ag-breach:TX');
+  assert.equal(tx.count, 2); // both bad-coord TX rows fell back to state
+  assert.equal(tx.precision, 'state');
 });
 
 test('normalizeSecCyber groups 8-K cyber disclosures by filer state', () => {

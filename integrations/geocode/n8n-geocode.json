@@ -1,0 +1,78 @@
+{
+  "name": "FANGS — geocode (Census + Nominatim)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "geocode",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-geo",
+      "name": "Webhook (GET /geocode)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "geocode"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Reusable geocoder for F.A.N.G.S source workflows.\n// GET /geocode?q=<place>  ->  { q, lat, lon, source, matched }\n// Resolves a real US city or street address to coordinates so a source workflow\n// can attach lat/lon to a record and F.A.N.G.S can plot it PRECISELY. If nothing\n// matches, returns matched:false and lat/lon null — the caller then leaves the\n// record state-level (never a guessed point).\n//\n// Order: US Census geocoder first (authoritative for US street addresses, free,\n// no key), then OpenStreetMap Nominatim for bare city names. Results cached in\n// workflow static data so repeat lookups don't re-hit the services.\n\nconst q = String(($input.first().json.query && $input.first().json.query.q) || '').trim();\nif (!q) return [{ json: { q: '', lat: null, lon: null, matched: false, source: 'none' } }];\n\nconst store = this.getWorkflowStaticData('global');\nstore.geocache = store.geocache || {};\nconst key = q.toLowerCase();\nif (store.geocache[key]) return [{ json: store.geocache[key] }];\n\nconst UA = 'FANGS-OSINT/1.0 (+https://github.com/TVW-80)';\nlet out = { q, lat: null, lon: null, matched: false, source: 'none' };\n\n// 1) US Census — best for street addresses (\"123 Main St, Raleigh, NC\")\ntry {\n  const url = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=' +\n    encodeURIComponent(q) + '&benchmark=Public_AR_Current&format=json';\n  const r = await this.helpers.httpRequest({ method: 'GET', url, json: true, timeout: 15000 });\n  const m = r && r.result && r.result.addressMatches && r.result.addressMatches[0];\n  if (m && m.coordinates) out = { q, lat: Number(m.coordinates.y), lon: Number(m.coordinates.x), matched: true, source: 'census' };\n} catch (e) { /* fall through */ }\n\n// 2) Nominatim — handles bare city names (\"Asheville, NC\"). Respect its policy:\n//    descriptive UA, low volume; the cache keeps call rate down.\nif (!out.matched) {\n  try {\n    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=' + encodeURIComponent(q);\n    const r = await this.helpers.httpRequest({ method: 'GET', url, headers: { 'User-Agent': UA }, json: true, timeout: 15000 });\n    const hit = Array.isArray(r) ? r[0] : null;\n    if (hit) out = { q, lat: Number(hit.lat), lon: Number(hit.lon), matched: true, source: 'nominatim' };\n  } catch (e) { /* leave unmatched */ }\n}\n\n// sanity: reject out-of-range / null-island so a bad parse never becomes a point\nif (out.matched && (!Number.isFinite(out.lat) || !Number.isFinite(out.lon) || (out.lat === 0 && out.lon === 0) || out.lat < -90 || out.lat > 90 || out.lon < -180 || out.lon > 180)) {\n  out = { q, lat: null, lon: null, matched: false, source: out.source };\n}\n\nstore.geocache[key] = out;\nreturn [{ json: out }];\n"
+      },
+      "id": "code-geo",
+      "name": "Resolve coordinates",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "respond-geo",
+      "name": "Respond JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        720,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook (GET /geocode)": {
+      "main": [
+        [
+          {
+            "node": "Resolve coordinates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve coordinates": {
+      "main": [
+        [
+          {
+            "node": "Respond JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
