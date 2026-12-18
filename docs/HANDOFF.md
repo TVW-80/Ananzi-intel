@@ -13,7 +13,7 @@ Last updated: 2026-11-03.
 
 A personal OSINT / cyber-threat situational-awareness project for Hampton Roads,
 Virginia ("the 757"), owned by GitHub user **TVW-80** (git identity
-`whoXisXhe <watsontoure@gmail.com>`). Brand: the trickster-spider "Anansi,"
+`whoXisXhe`; commit email kept out of tracked files). Brand: the trickster-spider "Anansi,"
 styled **Ananzi** in the UI. Theme is gold `#d4af37` / red `#c81e1e` on a warm
 near-black; **no blue or cyan anywhere** (a script enforces this — see §5).
 
@@ -124,7 +124,7 @@ Attack Map with that box's open ports and known CVEs.
   A cyber layer's `getStats()` reports `KEY REQUIRED` when keyed-but-unset,
   `stale` (not an error) when it still shows records after a failed refresh, and
   the hard error only when it has nothing to show.
-- Commit identity `whoXisXhe <watsontoure@gmail.com>`. Trailers currently in use:
+- Commit identity `whoXisXhe` (commit email intentionally kept out of tracked files; it still appears in git author metadata). Trailers currently in use:
   `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>` and a
   `Claude-Session:` line (match whatever the active session reminder says).
 

@@ -120,6 +120,7 @@ The dev server is a **key broker**: every server-side key above is spendable by 
   sharing value is therefore discarded rather than honored, and GEV starts on
   loopback only. Use a separately reviewed authentication proxy for remote
   access and keep provider-side quotas as the spend backstop.
+- **The desk-console feed is unauthenticated by default — set `CONSOLE_TOKEN` before exposing it.** `GET /api/console` and `/api/console/stream` serve a read-only coverage + Spider-Sense summary (no upstream fetch, no keyed endpoints) and send `Access-Control-Allow-Origin: *` so a CYD/LAN device can read them cross-origin. They are open unless `CONSOLE_TOKEN` is set, which makes both routes require `Authorization: Bearer <token>`. Leaving it unset is fine on loopback or a trusted LAN; **set it for any internet-reachable deployment**, since with `*` CORS any website the operator's browser visits can otherwise read the summary. The feed carries no keys or PII, but it does reveal detection coverage and recent threat activity.
 
 ## MCP server and panel
 
