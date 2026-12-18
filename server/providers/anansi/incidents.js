@@ -25,6 +25,16 @@ export const HAMPTON_ROADS_BBOX = Object.freeze({
 
 const MAX_ITEMS = 8;
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+
+// Accept only http(s) URLs from untrusted feeds. Anything else — javascript:,
+// data:, mailto:, relative paths, junk — becomes undefined, so a hostile or
+// compromised feed can never deliver a URL that ends up as an anchor href in
+// the UI. Centralizes the href-safety gate at the data source, independent of
+// the page CSP and of each UI sink remembering to re-check.
+const safeLink = (v) => {
+  const s = str(v);
+  return /^https?:\/\//i.test(s) ? s : undefined;
+};
 const toTime = (v) => {
   const n = Date.parse(str(v));
   return Number.isFinite(n) ? new Date(n).toISOString() : null;
@@ -488,7 +498,7 @@ export function normalizeAgBreaches(payload) {
         time: (() => { const t = Date.parse(str(it.submitted || it.date || it.reported || '')); return Number.isFinite(t) ? new Date(t).toISOString() : null; })(),
         approximate: false,
         precision: 'exact',
-        items: [{ text: `${str(it.entity) || str(it.name) || 'Unknown entity'}${it.breachType || it.type ? ` · ${str(it.breachType || it.type)}` : ''}`, url: str(it.url) || undefined }],
+        items: [{ text: `${str(it.entity) || str(it.name) || 'Unknown entity'}${it.breachType || it.type ? ` · ${str(it.breachType || it.type)}` : ''}`, url: safeLink(it.url) }],
         kind: 'ag-breach',
       });
       continue;
@@ -524,7 +534,7 @@ export function normalizeAgBreaches(payload) {
       precision: 'state',
       items: recs.slice(0, 12).map((r) => ({
         text: `${str(r.entity) || str(r.name) || 'Unknown entity'}${r.individuals ? ` — ${Number(r.individuals).toLocaleString('en-US')}` : ''}${r.breachType || r.type ? ` · ${str(r.breachType || r.type)}` : ''}`,
-        url: str(r.url) || undefined,
+        url: safeLink(r.url),
       })),
       kind: 'ag-breach',
     });
@@ -571,7 +581,7 @@ export function normalizeSecCyber(payload) {
       severity: 0.6,
       time: latest,
       approximate: true, // filer's business state, not an incident address
-      items: recs.slice(0, 12).map((r) => ({ text: str(r.entity) || 'Unknown filer', url: str(r.url) || undefined })),
+      items: recs.slice(0, 12).map((r) => ({ text: str(r.entity) || 'Unknown filer', url: safeLink(r.url) })),
       kind: 'sec-cyber',
     });
   }
@@ -605,7 +615,7 @@ export function normalizeRssCyber(xml) {
       place: center.name,
       time: it.time,
       approximate: true, // RSS gives no coordinates — state-level placement only
-      items: [{ text: it.title, url: it.link || undefined }],
+      items: [{ text: it.title, url: safeLink(it.link) }],
       kind: 'reported-rss',
     });
     if (points.length >= 60) break;

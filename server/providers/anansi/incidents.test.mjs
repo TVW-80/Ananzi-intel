@@ -308,6 +308,18 @@ test('normalizeAgBreaches groups AG notices by state, keeps notice url, drops st
   assert.equal(normalizeAgBreaches(null).total, 0); // degrades with no data
 });
 
+test('normalizeAgBreaches strips non-http(s) URLs from feed items (XSS-safe hrefs)', () => {
+  const r = normalizeAgBreaches({ items: [
+    { entity: 'Evil', state: 'NC', url: 'javascript:alert(document.cookie)' },
+    { entity: 'Sneaky', state: 'NC', url: 'data:text/html,<script>bad()</script>' },
+    { entity: 'Good', state: 'TX', url: 'https://oag.example/notice' },
+  ]});
+  const nc = r.points.find((p) => p.id === 'ag-breach:NC');
+  assert.ok(nc.items.every((i) => i.url === undefined), 'javascript: and data: URLs are dropped');
+  const tx = r.points.find((p) => p.id === 'ag-breach:TX');
+  assert.equal(tx.items[0].url, 'https://oag.example/notice'); // https passes through
+});
+
 test('normalizeAgBreaches places geocoded items precisely, leaves the rest state-level', () => {
   const r = normalizeAgBreaches({ items: [
     { entity: 'Clinic A', state: 'NC', city: 'Asheville', lat: 35.5951, lon: -82.5515, individuals: 1200, submitted: '2026-12-01' },
